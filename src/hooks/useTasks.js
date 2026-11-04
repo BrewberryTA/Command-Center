@@ -237,8 +237,31 @@ export function useTasks(uid) {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     const dayOfWeek = today.toLocaleDateString('en-US', { weekday: 'long' });
-    const dayOfMonth = today.getDate();
     const isWeekend = dayOfWeek === 'Saturday' || dayOfWeek === 'Sunday';
+
+    // Recurring tasks keep `completed: true` in Firestore after you check
+    // them, so the Dashboard decides "done" per cycle: a recurring task only
+    // counts as done if its completedDate falls inside the current cycle.
+    // Daily = since today, weekly = since today (its scheduled day),
+    // monthly = since the most recent scheduled day-of-month.
+    const completedSince = (t, since) =>
+      !!(t.completed && t.completedDate && t.completedDate >= since);
+
+    // Most recent scheduled date for a monthly task, on or before today.
+    // Days past the end of a short month (e.g. 31 in November) fall on that
+    // month's last day so the task still appears every month.
+    const lastMonthlyOccurrence = (dom) => {
+      const onDay = (y, m) => new Date(y, m, Math.min(dom, new Date(y, m + 1, 0).getDate()));
+      let y = today.getFullYear();
+      let m = today.getMonth();
+      let occ = onDay(y, m);
+      if (occ > today) {
+        m -= 1;
+        if (m < 0) { m = 11; y -= 1; }
+        occ = onDay(y, m);
+      }
+      return occ;
+    };
 
     return {
       // "Open" used to mean strictly due-today, which meant a task became
@@ -270,20 +293,29 @@ export function useTasks(uid) {
             t.completed && t.completedDate && t.completedDate >= today && t.completedDate < tomorrow;
           return { ...t, completed: !!completedToday };
         }),
-      weekly: tasks.filter(
-        (t) => t.type === 'weekly' && t.recurringDay === dayOfWeek
-      ),
-      // Monthly items show on their scheduled day of the month, AND stay on
-      // the Dashboard after that day if they were never completed (past due
-      // date, still incomplete). Previously a missed monthly task vanished
-      // from the Dashboard the day after its date and only lived in the
-      // Tasks tab, so it was easy to forget entirely.
-      monthly: tasks.filter(
-        (t) =>
-          t.type === 'monthly' &&
-          (t.recurringDayOfMonth === dayOfMonth ||
-            (!t.completed && t.dueDate && t.dueDate < today))
-      ),
+      // Weekly items show on their scheduled weekday and start unchecked
+      // each week — a checkmark from a previous week no longer carries over.
+      weekly: tasks
+        .filter((t) => t.type === 'weekly' && t.recurringDay === dayOfWeek)
+        .map((t) => ({ ...t, completed: completedSince(t, today) })),
+      // Monthly items show on their scheduled day of the month, unchecked
+      // each new month. If that day passes without the task being checked,
+      // it stays on the Dashboard until it's done (or the next month's
+      // occurrence arrives). A task checked off on a later day stays
+      // visible through the end of that day as confirmation.
+      monthly: tasks.flatMap((t) => {
+        if (t.type !== 'monthly' || !t.recurringDayOfMonth) return [];
+        const occ = lastMonthlyOccurrence(Number(t.recurringDayOfMonth));
+        const done = completedSince(t, occ);
+        const scheduledToday = occ.getTime() === today.getTime();
+        const dayAfterOcc = new Date(occ.getFullYear(), occ.getMonth(), occ.getDate() + 1);
+        const existedAtOcc = !t.createdAt || t.createdAt < dayAfterOcc;
+        const doneToday = done && t.completedDate >= today;
+        if (scheduledToday || (existedAtOcc && !done) || doneToday) {
+          return [{ ...t, completed: done }];
+        }
+        return [];
+      }),
       rolledOver: tasks.filter((t) => {
         if (!t.rolledOver || t.completed) return false;
         if (t.type === 'open' && t.dueDate < today) return true;
