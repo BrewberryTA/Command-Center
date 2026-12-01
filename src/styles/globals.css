@@ -193,7 +193,7 @@ label { display: block; font-size: 12px; font-weight: 500; color: var(--text-sec
 
 .dashboard-columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 16px;
   align-items: start;
 }

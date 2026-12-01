@@ -4,6 +4,7 @@ import { TaskCard } from './TaskCard.jsx';
 import { exportTodayToPDF } from '../lib/pdfExport.js';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
 import { BriefMe } from './BriefMe.jsx';
+import { EmailActionsColumn } from './EmailActionsColumn.jsx';
 
 function SectionHeader({ title, color, count }) {
   return (
@@ -282,7 +283,7 @@ export function Dashboard({
       </div>
 
       <div className="dashboard-swipe-hint">
-        <span>← swipe between Low / Med / High / Recurring / Calendar →</span>
+        <span>← swipe between Low / Med / High / Email / Recurring / Calendar →</span>
       </div>
 
       <div className="dashboard-columns">
@@ -301,6 +302,8 @@ export function Dashboard({
             }
           </div>
         ))}
+
+        <EmailActionsColumn />
 
         <div className="dashboard-column">
           <div className="dashboard-column-title">Recurring</div>
