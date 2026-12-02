@@ -2,6 +2,7 @@
 // Dashboard column listing work-email action items (Gmail label `Action`).
 // See src/hooks/useEmailActions.js for how the brief and this column connect.
 
+import { useState } from 'react';
 import { useEmailActions, WORK_EMAIL } from '../hooks/useEmailActions.js';
 
 const PRI_COLOR = { High: 'var(--red)', Med: 'var(--amber)', Low: 'var(--text-secondary)' };
@@ -21,6 +22,19 @@ function fmtDue(due) {
 
 function ActionCard({ item, onDone }) {
   const due = fmtDue(item.due);
+  // Same "Mark done? YES / CANCEL" confirmation as the priority columns
+  // (TaskCard) — a mis-tap would otherwise move the email to Action/Done.
+  const [confirmDone, setConfirmDone] = useState(false);
+  const handleCheckboxClick = (e) => {
+    e.stopPropagation();
+    if (!confirmDone) {
+      setConfirmDone(true);
+      setTimeout(() => setConfirmDone(false), 4000);
+      return;
+    }
+    setConfirmDone(false);
+    onDone(item.threadId);
+  };
   return (
     <div style={{
       background: 'white', border: '1px solid var(--border)',
@@ -28,16 +42,37 @@ function ActionCard({ item, onDone }) {
       borderRadius: 'var(--radius)', padding: '10px 12px', marginBottom: '8px',
       boxShadow: 'var(--shadow-sm)', display: 'flex', gap: '10px', alignItems: 'flex-start',
     }}>
-      <button
-        onClick={() => onDone(item.threadId)}
-        title="Mark done (moves the email to Action/Done)"
-        aria-label="Mark done"
-        style={{
-          width: '18px', height: '18px', minWidth: '18px', marginTop: '2px',
-          border: '2px solid var(--border-active)', borderRadius: '4px',
-          background: 'white', cursor: 'pointer', padding: 0,
-        }}
-      />
+      <div style={{ position: 'relative', flexShrink: 0 }}>
+        <button
+          onClick={handleCheckboxClick}
+          title="Mark done (moves the email to Action/Done)"
+          aria-label="Mark done"
+          style={{
+            width: '18px', height: '18px', minWidth: '18px', marginTop: '2px',
+            border: `2px solid ${confirmDone ? 'var(--accent)' : 'var(--border-active)'}`, borderRadius: '4px',
+            background: 'white', cursor: 'pointer', padding: 0,
+          }}
+        />
+        {confirmDone && (
+          <div className="confirm-complete-popover" onClick={(e) => e.stopPropagation()}>
+            <span>Mark done?</span>
+            <button
+              className="btn btn-primary"
+              style={{ padding: '2px 7px', fontSize: '10px' }}
+              onClick={handleCheckboxClick}
+            >
+              YES
+            </button>
+            <button
+              className="btn btn-ghost"
+              style={{ padding: '2px 7px', fontSize: '10px' }}
+              onClick={() => setConfirmDone(false)}
+            >
+              CANCEL
+            </button>
+          </div>
+        )}
+      </div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)', lineHeight: 1.35 }}>
           {item.action}
