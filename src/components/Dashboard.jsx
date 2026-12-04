@@ -303,7 +303,7 @@ export function Dashboard({
           </div>
         ))}
 
-        <EmailActionsColumn />
+        <EmailActionsColumn uid={uid} authorName={authorName} />
 
         <div className="dashboard-column">
           <div className="dashboard-column-title">Recurring</div>

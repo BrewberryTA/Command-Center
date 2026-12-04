@@ -12,8 +12,9 @@
 //     newest ledger, and exposes markDone(), which swaps `Action` for
 //     `Action/Done` on the thread. The next brief sees that and drops it.
 //
-// Nothing here is stored in Firestore or in the repo — Gmail is the source
-// of truth. The OAuth token lives in sessionStorage only.
+// This hook stores nothing in Firestore or in the repo — Gmail is the source
+// of truth. The OAuth token lives in sessionStorage only. Notes, attachments
+// and status/priority/due edits per thread live in useEmailActionMeta.js.
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { GOOGLE_CLIENT_ID } from '../../firebaseConfig.js';
