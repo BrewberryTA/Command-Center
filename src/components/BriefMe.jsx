@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { normalizeStatus, isWaiting, isFollowUpDue, daysWaiting } from '../lib/workflow.js';
 // src/components/BriefMe.jsx
 // One-click daily brief. Assembles the whole board into a text dump,
 // prepends a fixed prompt, copies it to the clipboard and opens claude.ai.
@@ -221,7 +222,7 @@ function describeTask(task) {
   const meta = [
     `type: ${task.type || 'open'}`,
     `priority: ${task.priority || 'Med'}`,
-    `status: ${task.status || 'No progress'}`,
+    `status: ${normalizeStatus(task.status)}`,
   ];
   if (task.duration) meta.push(`est: ${task.duration}m`);
   if (task.dueDate) {
@@ -238,6 +239,19 @@ function describeTask(task) {
   }
   if (task.rolledOver) meta.push('ROLLED OVER');
   bits.push(`    ${meta.join(' | ')}`);
+
+  if (task.type === 'open') {
+    bits.push(`    next step: ${task.nextStep?.trim() || 'none set'}`);
+  }
+  if (isWaiting(task)) {
+    const f = task.followUpDate ? fmtDate(task.followUpDate) : 'not set';
+    bits.push(
+      `    waiting on: ${task.waitingOn || 'not set'} | for: ${task.waitingFor || 'not set'} | follow-up: ${f}` +
+      `${isFollowUpDue(task) ? ' (FOLLOW-UP DUE)' : ''} | waiting ${daysWaiting(task) ?? '?'}d` +
+      ` | fallback: ${task.fallback || 'not set'}`
+    );
+  }
+  if (task.focusMinutes) bits.push(`    focus time logged: ${task.focusMinutes} min`);
 
   const onBoard = daysSince(task.createdAt);
   const activity = [

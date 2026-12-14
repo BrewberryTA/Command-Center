@@ -5,6 +5,10 @@ import { exportTodayToPDF } from '../lib/pdfExport.js';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
 import { BriefMe } from './BriefMe.jsx';
 import { EmailActionsColumn } from './EmailActionsColumn.jsx';
+import { WaitingStrip } from './WaitingStrip.jsx';
+import { PlanMyDay } from './PlanMyDay.jsx';
+import { FocusMode, loadFocusState } from './FocusMode.jsx';
+import { isParkedWaiting, isPickedToday, suggestPlan, todayKey, lsGet, lsSet } from '../lib/workflow.js';
 
 function SectionHeader({ title, color, count }) {
   return (
@@ -152,6 +156,20 @@ export function Dashboard({
   const { open = [], events = [], daily = [], weekly = [], monthly = [], rolledOver = [] } = todayTasks || {};
 
   const [taskSort, setTaskSort] = useState('dueDate');
+  // Reopen an in-progress focus block after a page refresh
+  const [focusTaskId, setFocusTaskId] = useState(() => loadFocusState()?.taskId || null);
+  const [dimRest, setDimRest] = useState(() => lsGet('cc.dimRest', true));
+  const toggleDim = () => { lsSet('cc.dimRest', !dimRest); setDimRest(!dimRest); };
+  const planLocked = allTasks.some((t) => t.type === 'open' && t.pickedFor === todayKey());
+
+  // Names already used in "Waiting on" (for autocomplete), Matt first
+  const people = Array.from(new Set(['Matt', ...allTasks.map((t) => (t.waitingOn || '').trim()).filter(Boolean)]));
+
+  const startFocus = () => {
+    const picks = allTasks.filter((t) => isPickedToday(t) && !t.completed && t.status !== 'Done');
+    const hard = picks.find((t) => t.pickSlot === 'hard') || picks[0] || suggestPlan(allTasks).hard;
+    if (hard) setFocusTaskId(hard.id);
+  };
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -218,6 +236,9 @@ export function Dashboard({
   const poolIds = new Set();
   [...rolledOver, ...open].forEach((t) => {
     if (poolIds.has(t.id)) return;
+    // Waiting cards with a future follow-up date live in the Waiting strip;
+    // they come back to their column on the follow-up date.
+    if (isParkedWaiting(t)) return;
     poolIds.add(t.id);
     priorityPool.push(t);
   });
@@ -246,6 +267,7 @@ export function Dashboard({
   const taskCardProps = (task) => ({
     key: task.id, task, uid, onUpdate, onToggleComplete,
     onAddNote, onAddAttachment, onDelete, authorName,
+    onFocus: (t) => setFocusTaskId(t.id), people,
   });
 
   if (loading) {
@@ -258,6 +280,21 @@ export function Dashboard({
   return (
     <div>
       <CalendarReconnectBanner accounts={disconnectedAccounts} onReconnect={onRefreshToken} />
+
+      <PlanMyDay
+        tasks={allTasks}
+        onUpdate={onUpdate}
+        onFocus={(t) => setFocusTaskId(t.id)}
+        dimRest={dimRest}
+        onToggleDim={toggleDim}
+      />
+
+      <WaitingStrip
+        tasks={allTasks}
+        cardProps={taskCardProps}
+        authorName={authorName}
+        onAddNote={onAddNote}
+      />
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>
         <select
@@ -278,6 +315,7 @@ export function Dashboard({
           <option value="dueDate">Sort tasks: Due Date</option>
           <option value="dateAdded">Sort tasks: Date Added</option>
         </select>
+        <button className="btn btn-primary" onClick={startFocus} title="Start a focus block on today's hard task">◎ START FOCUS</button>
         <button className="btn btn-ghost" onClick={handleExportPDF}>📄 EXPORT TO PDF</button>
         <BriefMe allTasks={allTasks} todayTasks={todayTasks} calendarEvents={calendarEvents} />
       </div>
@@ -298,7 +336,14 @@ export function Dashboard({
             </div>
             {col.tasks.length === 0
               ? <EmptySection message={`No ${col.key.toLowerCase()} priority tasks`} />
-              : col.tasks.map((task) => <TaskCard {...taskCardProps(task)} />)
+              : col.tasks.map((task) => {
+                  const dim = dimRest && planLocked && !isPickedToday(task) && !task.completed;
+                  return (
+                    <div key={task.id} className={dim ? 'dimmed-card' : undefined}>
+                      <TaskCard {...taskCardProps(task)} />
+                    </div>
+                  );
+                })
             }
           </div>
         ))}
@@ -362,6 +407,19 @@ export function Dashboard({
           </section>
         </div>
       </div>
+
+      {focusTaskId && (
+        <FocusMode
+          initialTaskId={focusTaskId}
+          tasks={allTasks}
+          todayTasks={todayTasks}
+          onUpdate={onUpdate}
+          onAddNote={onAddNote}
+          onToggleComplete={onToggleComplete}
+          authorName={authorName}
+          onClose={() => setFocusTaskId(null)}
+        />
+      )}
     </div>
   );
 }

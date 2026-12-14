@@ -47,6 +47,8 @@ export function useTasks(uid) {
           lastTouchedAt: d.data().lastTouchedAt?.toDate?.() || null,
           statusChangedAt: d.data().statusChangedAt?.toDate?.() || null,
           priorityChangedAt: d.data().priorityChangedAt?.toDate?.() || null,
+          followUpDate: d.data().followUpDate?.toDate?.() || null,
+          waitingSince: d.data().waitingSince?.toDate?.() || null,
           notes: (d.data().notes || []).map((n) => ({
             ...n,
             timestamp: n.timestamp?.toDate?.() || new Date(),
@@ -108,7 +110,7 @@ export function useTasks(uid) {
   );
 
   const updateTask = useCallback(
-    async (taskId, updates) => {
+    async (taskId, updates, opts = {}) => {
       if (!uid) return;
       const taskRef = doc(db, 'users', uid, 'tasks', taskId);
       const sanitized = { ...updates };
@@ -118,16 +120,27 @@ export function useTasks(uid) {
       if (sanitized.completedDate instanceof Date) {
         sanitized.completedDate = Timestamp.fromDate(sanitized.completedDate);
       }
+      if (sanitized.followUpDate instanceof Date) {
+        sanitized.followUpDate = Timestamp.fromDate(sanitized.followUpDate);
+      }
 
       const now = Timestamp.now();
       const prev = tasksCacheRef.current.find((t) => t.id === taskId);
 
-      sanitized.lastTouchedAt = now;
+      // { silent: true } is for bookkeeping writes (e.g. picking today's 3)
+      // that shouldn't count as touching the task in the activity timestamps.
+      if (!opts.silent) sanitized.lastTouchedAt = now;
 
       const has = (k) => Object.prototype.hasOwnProperty.call(sanitized, k);
 
       if (has('status') && (!prev || prev.status !== sanitized.status)) {
         sanitized.statusChangedAt = now;
+        // Start the "days waiting" clock when a card moves into Waiting on
+        // (Stuck counts as Waiting on, so Stuck → Waiting on keeps its clock).
+        const wasWaiting = prev && (prev.status === 'Waiting on' || prev.status === 'Stuck');
+        if (sanitized.status === 'Waiting on' && !wasWaiting && !has('waitingSince')) {
+          sanitized.waitingSince = now;
+        }
       }
       if (has('priority') && (!prev || prev.priority !== sanitized.priority)) {
         sanitized.priorityChangedAt = now;

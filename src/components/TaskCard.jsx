@@ -3,14 +3,57 @@ import { useState } from 'react';
 import { NotesLog } from './NotesLog.jsx';
 import { FileUpload } from './FileUpload.jsx';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
+import {
+  WAITING, normalizeStatus, isWaiting, isFollowUpDue, daysWaiting,
+  hasNextStep, isPickedToday, fmtShortDate, toDate,
+} from '../lib/workflow.js';
 
 const PRIORITY_COLORS = { High: 'red', Med: 'amber', Low: 'green' };
 const STATUS_COLORS = {
   'Working on it': 'cyan',
   'No progress': 'muted',
-  Stuck: 'red',
+  Stuck: 'amber',
+  [WAITING]: 'amber',
   Done: 'green',
 };
+
+// One-line inline text editor used for Next step and the Waiting on fields.
+function InlineText({ label, value, placeholder, onSave, list, wide }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value || '');
+  const save = async () => {
+    const v = draft.trim();
+    if (v !== (value || '')) await onSave(v);
+    setEditing(false);
+  };
+  return (
+    <div style={wide ? { gridColumn: '1 / -1' } : undefined}>
+      <label>{label}</label>
+      {editing ? (
+        <div style={{ display: 'flex', gap: '6px' }}>
+          <input
+            className="input"
+            value={draft}
+            list={list}
+            placeholder={placeholder}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
+            autoFocus
+          />
+          <button className="btn btn-primary" onClick={save}>OK</button>
+        </div>
+      ) : (
+        <div
+          style={{ cursor: 'text', padding: '8px 0', fontSize: '13px', color: value ? 'var(--text-primary)' : 'var(--text-muted)' }}
+          onClick={() => { setDraft(value || ''); setEditing(true); }}
+          title="Click to edit"
+        >
+          {value || placeholder} <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>✎</span>
+        </div>
+      )}
+    </div>
+  );
+}
 const TYPE_COLORS = {
   open: 'purple',
   event: 'cyan',
@@ -115,8 +158,13 @@ export function TaskCard({
   onAddAttachment,
   onDelete,
   authorName,
+  onFocus,
+  people = [],
+  defaultExpanded = false,
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [askNextStep, setAskNextStep] = useState(false);
+  const [nextStepDraft, setNextStepDraft] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmComplete, setConfirmComplete] = useState(false);
   const [editField, setEditField] = useState(null); // which field is being edited inline
@@ -193,6 +241,33 @@ export function TaskCard({
     return (new Date() - d) / 86400000 >= 14; // flag anything 2+ weeks old
   })();
   const dueBadge = task.type === 'open' ? formatDueBadge(task.dueDate) : null;
+  const status = normalizeStatus(task.status);
+  const waiting = isWaiting(task);
+  const followUpDue = isFollowUpDue(task);
+  const waitDays = waiting ? daysWaiting(task) : null;
+  const liveOpen = task.type === 'open' && !task.completed && status !== 'Done';
+  const showNoNextStep = liveOpen && !waiting && !hasNextStep(task);
+  const pickedToday = isPickedToday(task);
+  const peopleListId = `people-${task.id}`;
+
+  // After a note is added, offer to update the next step so the card
+  // always says what happens next.
+  const handleAddNote = async (text, author) => {
+    await onAddNote(task.id, text, author);
+    if (task.type === 'open') {
+      setNextStepDraft(task.nextStep || '');
+      setAskNextStep(true);
+    }
+  };
+  const saveNextStepPrompt = async () => {
+    const v = nextStepDraft.trim();
+    if (v !== (task.nextStep || '')) await onUpdate(task.id, { nextStep: v });
+    setAskNextStep(false);
+  };
+
+  const handleStatusChange = async (value) => {
+    await onUpdate(task.id, { status: value });
+  };
 
   return (
     <div
@@ -278,7 +353,22 @@ export function TaskCard({
             {task.rolledOver && (
               <span className="badge badge-amber">↩ Rolled</span>
             )}
+            {pickedToday && liveOpen && (
+              <span className="badge badge-blue" title="One of today's 3">★ Today</span>
+            )}
           </div>
+
+          {/* Next step (or waiting summary) line */}
+          {liveOpen && waiting && (
+            <div style={{ fontSize: '12px', color: 'var(--amber)', marginBottom: '6px', wordBreak: 'break-word' }}>
+              ⏳ {task.waitingOn || 'Who? (not set)'}{task.waitingFor ? ` — ${task.waitingFor}` : ''}
+            </div>
+          )}
+          {liveOpen && !waiting && hasNextStep(task) && (
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '6px', wordBreak: 'break-word' }}>
+              → {task.nextStep}
+            </div>
+          )}
 
           {/* Meta badges row */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', alignItems: 'center' }}>
@@ -294,8 +384,25 @@ export function TaskCard({
               </span>
             )}
             {task.status && (
-              <span className={`badge badge-${STATUS_COLORS[task.status] || 'muted'}`}>
-                {task.status}
+              <span className={`badge badge-${STATUS_COLORS[status] || 'muted'}`}>
+                {status}
+              </span>
+            )}
+            {waiting && waitDays !== null && !task.completed && (
+              <span className="badge badge-amber" title="Days waiting">{waitDays}d waiting</span>
+            )}
+            {followUpDue && (
+              <span className="badge badge-red" title={`Follow-up was set for ${fmtShortDate(task.followUpDate)}`}>Follow up</span>
+            )}
+            {waiting && !task.completed && !toDate(task.followUpDate) && (
+              <span className="badge badge-gray">No follow-up date</span>
+            )}
+            {showNoNextStep && (
+              <span className="badge badge-gray" title="Open the card and add the next physical action">No next step</span>
+            )}
+            {task.focusMinutes > 0 && (
+              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--accent)' }} title="Total focus time logged">
+                ◎ {formatDuration(task.focusMinutes)} focused
               </span>
             )}
             <span
@@ -354,6 +461,18 @@ export function TaskCard({
           </div>
         </div>
 
+        {/* Focus button */}
+        {liveOpen && onFocus && (
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={(e) => { e.stopPropagation(); onFocus(task); }}
+            title="Start a focus block on this task"
+            style={{ padding: '2px 6px', fontSize: '11px', flexShrink: 0 }}
+          >
+            ◎
+          </button>
+        )}
+
         {/* Expand indicator */}
         <div
           style={{
@@ -406,6 +525,17 @@ export function TaskCard({
                 </div>
               )}
             </div>
+
+            {/* Next step (open tasks) */}
+            {task.type === 'open' && (
+              <InlineText
+                wide
+                label="Next step"
+                value={task.nextStep || ''}
+                placeholder="The next physical action (e.g. Call Rick at Ardurra re: survey date)"
+                onSave={(v) => onUpdate(task.id, { nextStep: v })}
+              />
+            )}
 
             {/* Duration */}
             <div>
@@ -532,15 +662,59 @@ export function TaskCard({
                 <label>Status</label>
                 <select
                   className="input"
-                  value={task.status || 'No progress'}
-                  onChange={(e) => onUpdate(task.id, { status: e.target.value })}
+                  value={status}
+                  onChange={(e) => handleStatusChange(e.target.value)}
                 >
                   <option>Working on it</option>
                   <option>No progress</option>
-                  <option>Stuck</option>
+                  <option>{WAITING}</option>
                   <option>Done</option>
                 </select>
               </div>
+            )}
+
+            {/* Waiting on details */}
+            {waiting && (
+              <>
+                <datalist id={peopleListId}>
+                  {people.map((p) => <option key={p} value={p} />)}
+                </datalist>
+                <InlineText
+                  label="Waiting on (who)"
+                  value={task.waitingOn || ''}
+                  placeholder="e.g. Matt"
+                  list={peopleListId}
+                  onSave={(v) => onUpdate(task.id, { waitingOn: v })}
+                />
+                <InlineText
+                  wide
+                  label="Waiting for (what exactly)"
+                  value={task.waitingFor || ''}
+                  placeholder="e.g. Decision on cabinet bid, signed survey, grading cert"
+                  onSave={(v) => onUpdate(task.id, { waitingFor: v })}
+                />
+                <InlineText
+                  wide
+                  label="If no answer by then, I'll…"
+                  value={task.fallback || ''}
+                  placeholder="e.g. Go with the lower bid and order Monday"
+                  onSave={(v) => onUpdate(task.id, { fallback: v })}
+                />
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label>Follow-up date <span style={{ textTransform: 'none', color: 'var(--text-muted)' }}>(moves card to the Waiting strip until then)</span></label>
+                  <input
+                    className="input"
+                    type="date"
+                    value={toLocalDateInputValue(task.followUpDate)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (!v) { onUpdate(task.id, { followUpDate: null }); return; }
+                      const [y, m, d] = v.split('-').map(Number);
+                      onUpdate(task.id, { followUpDate: new Date(y, m - 1, d, 12, 0, 0) });
+                    }}
+                  />
+                </div>
+              </>
             )}
 
             {/* Schedule (daily) */}
@@ -615,9 +789,26 @@ export function TaskCard({
             <NotesLog
               task={task}
               notes={task.notes || []}
-              onAddNote={(text, author) => onAddNote(task.id, text, author)}
+              onAddNote={handleAddNote}
               authorName={authorName}
             />
+            {askNextStep && (
+              <div style={{ marginTop: '8px', padding: '10px', background: 'var(--accent-light)', borderRadius: 'var(--radius-sm)' }}>
+                <label>Note saved — what's the next step now?</label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    className="input"
+                    value={nextStepDraft}
+                    onChange={(e) => setNextStepDraft(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') saveNextStepPrompt(); if (e.key === 'Escape') setAskNextStep(false); }}
+                    placeholder="Next physical action"
+                    autoFocus
+                  />
+                  <button className="btn btn-primary" onClick={saveNextStepPrompt}>SAVE</button>
+                  <button className="btn btn-ghost" onClick={() => setAskNextStep(false)}>SKIP</button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* File Attachments */}

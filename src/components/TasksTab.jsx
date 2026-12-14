@@ -1,11 +1,12 @@
 // src/components/TasksTab.jsx
+import { normalizeStatus } from '../lib/workflow.js';
 import { useState, useMemo } from 'react';
 import { TaskCard } from './TaskCard.jsx';
 import { TaskModal } from './TaskModal.jsx';
 
 const TYPE_OPTIONS = ['all', 'open', 'event', 'daily', 'weekly', 'monthly'];
 const PRIORITY_OPTIONS = ['all', 'High', 'Med', 'Low'];
-const STATUS_OPTIONS = ['all', 'Working on it', 'No progress', 'Stuck', 'Done'];
+const STATUS_OPTIONS = ['all', 'Working on it', 'No progress', 'Waiting on', 'Done'];
 const COMPLETION_OPTIONS = ['all', 'incomplete', 'complete'];
 
 // Sort dropdown uses explicit {value,label} pairs so it reads clearly instead
@@ -90,7 +91,7 @@ export function TasksTab({
 
     if (filterType !== 'all') list = list.filter((t) => t.type === filterType);
     if (filterPriority !== 'all') list = list.filter((t) => t.priority === filterPriority);
-    if (filterStatus !== 'all') list = list.filter((t) => t.status === filterStatus);
+    if (filterStatus !== 'all') list = list.filter((t) => normalizeStatus(t.status) === filterStatus);
     if (filterCompletion === 'incomplete') list = list.filter((t) => !t.completed);
     if (filterCompletion === 'complete') list = list.filter((t) => t.completed);
 
