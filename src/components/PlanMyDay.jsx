@@ -117,6 +117,10 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
   };
 
   const reset = async () => {
+    // Not locked yet: drop any swaps and start from a fresh suggestion.
+    // Locked: clear today's picks so a new 3 can be chosen and locked.
+    setOverrides({});
+    if (!locked) return;
     await Promise.all(picked.map((t) => onUpdate(t.id, { pickedFor: null, pickSlot: null }, { silent: true })));
   };
 
@@ -149,7 +153,7 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
               {dimRest ? 'Show full board' : 'Dim the rest'}
             </button>
           )}
-          {locked && <button className="btn btn-ghost btn-sm" onClick={reset}>Re-plan</button>}
+          <button className="btn btn-ghost btn-sm" onClick={reset} title={locked ? "Clear today's 3 and pick again" : 'Reset to a fresh suggestion'}>Re-plan</button>
           <button className="btn btn-ghost btn-sm" onClick={() => setShowShutdown((v) => !v)}>Shutdown checklist</button>
           <button className="btn btn-ghost btn-sm" onClick={() => setCollapsed((v) => !v)}>{collapsed ? '▼' : '▲'}</button>
         </span>

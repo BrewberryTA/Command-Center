@@ -146,10 +146,16 @@ export function slotCandidates(slotKey, tasks, exclude = new Set()) {
       .sort((a, b) => (toDate(a.createdAt)?.getTime() ?? 0) - (toDate(b.createdAt)?.getTime() ?? 0));
     return [...due, ...waitingNoDate, ...noStep];
   }
-  // quick
-  return live
-    .filter((t) => !isWaiting(t) && (Number(t.duration) || 30) <= 20)
-    .sort(byUrgency);
+  // quick: cards of 20 min or less first (most urgent first); if there are
+  // none — or for more swap options — fall back to the shortest remaining cards.
+  const dur = (t) => Number(t.duration) || 30;
+  const notWaiting = live.filter((t) => !isWaiting(t));
+  const short = notWaiting.filter((t) => dur(t) <= 20).sort(byUrgency);
+  const rest = notWaiting
+    .filter((t) => dur(t) > 20)
+    // Same length → lower priority first (a High card is rarely a quick win)
+    .sort((a, b) => (dur(a) - dur(b)) || ((PRI[b.priority] ?? 1) - (PRI[a.priority] ?? 1)) || byUrgency(a, b));
+  return [...short, ...rest];
 }
 
 export function suggestPlan(tasks) {
