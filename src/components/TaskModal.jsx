@@ -14,6 +14,7 @@ const defaultTask = {
   recurringTime: '09:00',
   recurringDayOfMonth: 1,
   weekdaysOnly: false,
+  nextStep: '',
 };
 
 export function TaskModal({ onClose, onSave }) {
@@ -58,6 +59,9 @@ export function TaskModal({ onClose, onSave }) {
         payload.dueDate = null;
       }
       payload.duration = parseInt(payload.duration) || 30;
+      payload.nextStep = (payload.nextStep || '').trim();
+      if (payload.type !== 'open') delete payload.nextStep;
+      if (payload.status === 'Waiting on') payload.waitingSince = new Date();
       payload.recurringDayOfMonth = parseInt(payload.recurringDayOfMonth) || 1;
       await onSave(payload);
       onClose();
@@ -163,10 +167,19 @@ export function TaskModal({ onClose, onSave }) {
                 <select className="input" value={form.status} onChange={(e) => set('status', e.target.value)}>
                   <option>Working on it</option>
                   <option>No progress</option>
-                  <option>Stuck</option>
+                  <option>Waiting on</option>
                   <option>Done</option>
                 </select>
               </div>
+            </div>
+            <div style={{ marginBottom: '14px' }}>
+              <label>Next step</label>
+              <input
+                className="input"
+                value={form.nextStep}
+                onChange={(e) => set('nextStep', e.target.value)}
+                placeholder="The next physical action (e.g. Call Rick at Ardurra)"
+              />
             </div>
             <div style={{ marginBottom: '14px' }}>
               <label>Due Date</label>

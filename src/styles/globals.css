@@ -300,3 +300,49 @@ label { display: block; font-size: 12px; font-weight: 500; color: var(--text-sec
     box-shadow: 0 8px 20px rgba(37,99,235,0.4), var(--shadow-lg);
   }
 }
+
+/* ── Waiting strip (across the top of the Dashboard) ───────────────────── */
+.waiting-strip { background: white; border: 1px solid var(--border); border-left: 3px solid var(--amber); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 10px 14px; margin-bottom: 16px; }
+.waiting-strip-head { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--amber); }
+.waiting-strip-head .count, .waiting-group-head .count { background: var(--bg-primary); border: 1px solid var(--border); color: var(--text-muted); padding: 1px 7px; border-radius: 100px; font-size: 11px; font-weight: 500; }
+.waiting-strip-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+.waiting-group { background: var(--bg-primary); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; }
+.waiting-group-head { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 6px; }
+.waiting-item { background: white; border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; margin-bottom: 4px; cursor: pointer; }
+.waiting-item:hover { border-color: var(--border-active); }
+.waiting-item.due { border-color: #fca5a5; background: var(--red-light); }
+.waiting-item-title { font-size: 12px; font-weight: 600; color: var(--text-primary); word-break: break-word; }
+.waiting-item-meta { font-size: 11px; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.waiting-due { color: var(--red); font-weight: 600; }
+
+/* ── Plan My Day panel ─────────────────────────────────────────────────── */
+.plan-panel { background: white; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); box-shadow: var(--shadow-sm); padding: 12px 14px; margin-bottom: 16px; }
+.plan-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 10px; }
+.plan-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .plan-slots { grid-template-columns: 1fr; } }
+.plan-slot { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px; background: var(--bg-primary); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.plan-slot.done { opacity: 0.55; }
+.plan-slot-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary); }
+.plan-slot-title { font-size: 13px; font-weight: 600; color: var(--text-primary); word-break: break-word; }
+.plan-slot-step { font-size: 12px; color: var(--text-secondary); word-break: break-word; }
+.dimmed-card { opacity: 0.4; transition: opacity 150ms ease; }
+.dimmed-card:hover { opacity: 1; }
+
+/* ── Focus mode ────────────────────────────────────────────────────────── */
+.focus-overlay { position: fixed; inset: 0; z-index: 1100; background: #0f172a; color: #e2e8f0; display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 32px 20px; animation: fadeIn 150ms ease; }
+.focus-overlay.sweep { background: #0b2a24; }
+.focus-overlay.break { background: #1e1b3a; }
+.focus-inner { width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 18px; }
+.focus-phase { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.15em; text-transform: uppercase; color: #94a3b8; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.focus-title { font-size: 26px; font-weight: 700; line-height: 1.25; color: white; word-break: break-word; }
+.focus-step { font-size: 16px; color: #cbd5e1; }
+.focus-clock { font-family: var(--font-mono); font-size: 84px; font-weight: 600; color: white; text-align: center; letter-spacing: 0.02em; }
+.focus-clock.over { color: #fbbf24; }
+.focus-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.focus-overlay .btn-ghost { color: #cbd5e1; }
+.focus-overlay .btn-ghost:hover { background: rgba(255,255,255,0.08); color: white; }
+.focus-overlay .input { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.15); color: white; }
+.focus-overlay label { color: #94a3b8; }
+.focus-box { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius); padding: 12px 14px; }
+.focus-list-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 13px; }
+.focus-list-item:last-child { border-bottom: none; }

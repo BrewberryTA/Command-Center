@@ -1,0 +1,202 @@
+// src/lib/workflow.js
+// Shared helpers for the Waiting on / Next step / Focus / Plan My Day features.
+
+export const WAITING = 'Waiting on';
+
+// "Stuck" was merged into "Waiting on". Older cards still store "Stuck" in
+// Firestore; everywhere in the UI they are treated as Waiting on (with no
+// person / follow-up set yet) until the card is edited.
+export function normalizeStatus(status) {
+  if (status === 'Stuck') return WAITING;
+  return status || 'No progress';
+}
+
+export function isWaiting(task) {
+  return task?.type === 'open' && normalizeStatus(task.status) === WAITING;
+}
+
+export function isDoneStatus(task) {
+  return task?.status === 'Done';
+}
+
+// An open task that is still live on the board: not completed, not parked as Done.
+export function isLiveOpen(task) {
+  return task?.type === 'open' && !task.completed && !isDoneStatus(task);
+}
+
+export function startOfDay(d) {
+  const x = d instanceof Date ? new Date(d) : new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+export function todayKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function toDate(v) {
+  if (!v) return null;
+  const d = v instanceof Date ? v : new Date(v);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+// Days between two dates by calendar day (b - a).
+export function dayDiff(a, b) {
+  return Math.round((startOfDay(b) - startOfDay(a)) / 86400000);
+}
+
+// A waiting card is "due for follow-up" on/after its follow-up date.
+export function isFollowUpDue(task, now = new Date()) {
+  if (!isWaiting(task) || task.completed) return false;
+  const f = toDate(task.followUpDate);
+  if (!f) return false;
+  return startOfDay(f) <= startOfDay(now);
+}
+
+export function daysWaiting(task, now = new Date()) {
+  const since = toDate(task.waitingSince) || toDate(task.statusChangedAt) || toDate(task.createdAt);
+  if (!since) return null;
+  return Math.max(0, dayDiff(since, now));
+}
+
+export function fmtShortDate(d) {
+  const x = toDate(d);
+  if (!x) return '';
+  return x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export function fmtLongDate(d) {
+  const x = toDate(d);
+  if (!x) return '';
+  return x.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+export function hasNextStep(task) {
+  return !!(task?.nextStep && String(task.nextStep).trim());
+}
+
+export function isPickedToday(task, now = new Date()) {
+  return task?.pickedFor === todayKey(now);
+}
+
+// ── Small localStorage wrapper (per-browser conveniences only) ──────────────
+export function lsGet(key, fallback) {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export function lsSet(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable — ignore */
+  }
+}
+
+// ── Plan My Day suggestions ────────────────────────────────────────────────
+const PRI = { High: 0, Med: 1, Low: 2 };
+
+function byUrgency(a, b) {
+  const pa = PRI[a.priority] ?? 1;
+  const pb = PRI[b.priority] ?? 1;
+  if (pa !== pb) return pa - pb;
+  const far = 8640000000000000;
+  const da = toDate(a.dueDate)?.getTime() ?? far;
+  const db = toDate(b.dueDate)?.getTime() ?? far;
+  if (da !== db) return da - db;
+  const ca = toDate(a.createdAt)?.getTime() ?? far;
+  const cb = toDate(b.createdAt)?.getTime() ?? far;
+  return ca - cb;
+}
+
+export const SLOTS = [
+  { key: 'hard', label: 'Hard task', hint: 'Your hardest High item — do it in the first hard block' },
+  { key: 'unblock', label: 'Unblock', hint: 'A follow-up that gets a blocked card moving' },
+  { key: 'quick', label: 'Quick win', hint: 'Something short to finish in a sweep' },
+];
+
+// Candidate lists for each slot, best first. Excludes ids in `exclude`.
+export function slotCandidates(slotKey, tasks, exclude = new Set()) {
+  const live = tasks.filter((t) => isLiveOpen(t) && !exclude.has(t.id));
+  if (slotKey === 'hard') {
+    return live
+      .filter((t) => !isWaiting(t))
+      .sort((a, b) => {
+        // Prefer cards that already have a next step (easier to start)
+        const r = byUrgency(a, b);
+        if ((PRI[a.priority] ?? 1) !== (PRI[b.priority] ?? 1)) return r;
+        if (hasNextStep(a) !== hasNextStep(b)) return hasNextStep(a) ? -1 : 1;
+        return r;
+      });
+  }
+  if (slotKey === 'unblock') {
+    const due = live
+      .filter((t) => isFollowUpDue(t))
+      .sort((a, b) => (daysWaiting(b) ?? 0) - (daysWaiting(a) ?? 0));
+    const waitingNoDate = live
+      .filter((t) => isWaiting(t) && !toDate(t.followUpDate))
+      .sort((a, b) => (daysWaiting(b) ?? 0) - (daysWaiting(a) ?? 0));
+    const noStep = live
+      .filter((t) => !isWaiting(t) && !hasNextStep(t))
+      .sort((a, b) => (toDate(a.createdAt)?.getTime() ?? 0) - (toDate(b.createdAt)?.getTime() ?? 0));
+    return [...due, ...waitingNoDate, ...noStep];
+  }
+  // quick
+  return live
+    .filter((t) => !isWaiting(t) && (Number(t.duration) || 30) <= 20)
+    .sort(byUrgency);
+}
+
+export function suggestPlan(tasks) {
+  const used = new Set();
+  const plan = {};
+  for (const s of SLOTS) {
+    const pick = slotCandidates(s.key, tasks, used)[0] || null;
+    plan[s.key] = pick;
+    if (pick) used.add(pick.id);
+  }
+  return plan;
+}
+
+// ── Waiting-on email ───────────────────────────────────────────────────────
+export function buildWaitingEmail(person, items, senderName = 'Steve') {
+  const first = (person || '').split(/\s+/)[0] || person || 'there';
+  const lines = [];
+  lines.push(`Hi ${first},`);
+  lines.push('');
+  lines.push(
+    "Here's everything I need from you to keep these moving. If I don't hear back by the date listed, I'll go with the fallback shown."
+  );
+  lines.push('');
+  items.forEach((t, i) => {
+    lines.push(`${i + 1}. ${t.title}`);
+    lines.push(`   Need: ${t.waitingFor?.trim() || '[what you need]'}`);
+    lines.push(`   Needed by: ${t.followUpDate ? fmtLongDate(t.followUpDate) : '[date]'}`);
+    lines.push(`   If I don't hear back: ${t.fallback?.trim() || '[what you will do]'}`);
+    lines.push('');
+  });
+  lines.push('Thanks,');
+  lines.push(senderName);
+  const subject = `Open items needing your input — ${fmtLongDate(new Date())}`;
+  return { subject, body: lines.join('\n') };
+}
+
+export function gmailComposeUrl({ to = '', subject = '', body = '', account = '' }) {
+  const params = new URLSearchParams({ view: 'cm', fs: '1', to, su: subject, body });
+  const auth = account ? `authuser=${encodeURIComponent(account)}&` : '';
+  return `https://mail.google.com/mail/?${auth}${params.toString()}`;
+}
+
+// A waiting card is "parked" (hidden from the priority columns, shown only in
+// the Waiting strip) once it has a follow-up date that hasn't arrived yet.
+// No date set → it stays in its priority column so it can't quietly vanish.
+export function isParkedWaiting(task, now = new Date()) {
+  if (!isWaiting(task) || task.completed) return false;
+  const f = toDate(task.followUpDate);
+  return !!f && startOfDay(f) > startOfDay(now);
+}
