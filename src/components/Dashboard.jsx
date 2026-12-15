@@ -287,6 +287,7 @@ export function Dashboard({
         onFocus={(t) => setFocusTaskId(t.id)}
         dimRest={dimRest}
         onToggleDim={toggleDim}
+        cardProps={taskCardProps}
       />
 
       <WaitingStrip

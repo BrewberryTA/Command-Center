@@ -6,6 +6,7 @@
 // it shows the shutdown checklist.
 
 import { useEffect, useMemo, useState } from 'react';
+import { TaskCard } from './TaskCard.jsx';
 import {
   SLOTS, slotCandidates, suggestPlan, todayKey, isLiveOpen, isWaiting,
   hasNextStep, isFollowUpDue, toDate, lsGet, lsSet, fmtShortDate,
@@ -79,7 +80,10 @@ function ShutdownChecklist({ tasks, onClose }) {
   );
 }
 
-export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
+export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim, cardProps }) {
+  // Clicking a pick opens its full card (notes, status, next step, complete)
+  const [openTaskId, setOpenTaskId] = useState(null);
+  const openTask = openTaskId ? tasks.find((x) => x.id === openTaskId) : null;
   const tk = todayKey();
   const picked = tasks.filter((t) => t.type === 'open' && t.pickedFor === tk);
   const locked = picked.length > 0;
@@ -197,7 +201,14 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
                   <div className="plan-slot-label" title={s.hint}>{s.label}</div>
                   {t ? (
                     <>
-                      <div className="plan-slot-title">{done ? '✓ ' : ''}{t.title}</div>
+                      <div
+                        className="plan-slot-title"
+                        onClick={() => cardProps && setOpenTaskId(t.id)}
+                        title="Open card — notes, status, next step, mark done"
+                        style={{ cursor: cardProps ? 'pointer' : 'default', textDecoration: cardProps ? 'underline dotted' : 'none', textUnderlineOffset: '3px' }}
+                      >
+                        {done ? '✓ ' : ''}{t.title}
+                      </div>
                       <div className="plan-slot-step">
                         {followedUp(t)
                           ? `Followed up — waiting on ${t.waitingOn || '?'} until ${fmtShortDate(t.followUpDate)}`
@@ -243,6 +254,21 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
           )}
           {showShutdown && <ShutdownChecklist tasks={tasks} onClose={() => setShowShutdown(false)} />}
         </>
+      )}
+      {openTask && cardProps && (
+        <div className="modal-overlay" onClick={() => setOpenTaskId(null)}>
+          <div className="modal-box" style={{ maxWidth: '640px', padding: '12px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpenTaskId(null)}>✕ Close</button>
+            </div>
+            <TaskCard
+              {...cardProps(openTask)}
+              key={openTask.id}
+              defaultExpanded
+              onFocus={(x) => { setOpenTaskId(null); onFocus(x); }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
