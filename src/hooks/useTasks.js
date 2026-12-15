@@ -49,6 +49,7 @@ export function useTasks(uid) {
           priorityChangedAt: d.data().priorityChangedAt?.toDate?.() || null,
           followUpDate: d.data().followUpDate?.toDate?.() || null,
           waitingSince: d.data().waitingSince?.toDate?.() || null,
+          revisitAt: d.data().revisitAt?.toDate?.() || null,
           notes: (d.data().notes || []).map((n) => ({
             ...n,
             timestamp: n.timestamp?.toDate?.() || new Date(),
@@ -114,11 +115,19 @@ export function useTasks(uid) {
       if (!uid) return;
       const taskRef = doc(db, 'users', uid, 'tasks', taskId);
       const sanitized = { ...updates };
+      // Moving the due date to today or later clears a stale "rolled over" flag
+      if (sanitized.dueDate instanceof Date) {
+        const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+        if (sanitized.dueDate >= t0) sanitized.rolledOver = false;
+      }
       if (sanitized.dueDate instanceof Date) {
         sanitized.dueDate = Timestamp.fromDate(sanitized.dueDate);
       }
       if (sanitized.completedDate instanceof Date) {
         sanitized.completedDate = Timestamp.fromDate(sanitized.completedDate);
+      }
+      if (sanitized.revisitAt instanceof Date) {
+        sanitized.revisitAt = Timestamp.fromDate(sanitized.revisitAt);
       }
       if (sanitized.followUpDate instanceof Date) {
         sanitized.followUpDate = Timestamp.fromDate(sanitized.followUpDate);

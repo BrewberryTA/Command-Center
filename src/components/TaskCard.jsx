@@ -242,6 +242,15 @@ export function TaskCard({
   })();
   const dueBadge = task.type === 'open' ? formatDueBadge(task.dueDate) : null;
   const status = normalizeStatus(task.status);
+  // Only show "Rolled" while the card is actually past due — the stored flag
+  // can be stale after the due date is moved forward.
+  const isRolled = (() => {
+    if (!task.rolledOver || task.completed) return false;
+    const d = toDate(task.dueDate);
+    if (!d) return false;
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    return d < t0;
+  })();
   const waiting = isWaiting(task);
   const followUpDue = isFollowUpDue(task);
   const waitDays = waiting ? daysWaiting(task) : null;
@@ -270,7 +279,7 @@ export function TaskCard({
 
   return (
     <div
-      className={`card ${task.rolledOver ? 'rolled-over-card' : ''}`}
+      className={`card ${isRolled ? 'rolled-over-card' : ''}`}
       style={{
         marginBottom: '8px',
         opacity: task.completed ? 0.55 : 1,
@@ -349,7 +358,7 @@ export function TaskCard({
             >
               {task.title}
             </span>
-            {task.rolledOver && (
+            {isRolled && (
               <span className="badge badge-amber">↩ Rolled</span>
             )}
           </div>

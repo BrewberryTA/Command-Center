@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { TaskCard } from './TaskCard.jsx';
 import {
-  buildQueue, sameTieGroup, todayKey, isLiveOpen, isWaiting, hasNextStep,
+  buildQueue, sameTieGroup, isRevisit, todayKey, isLiveOpen, isWaiting, hasNextStep,
   isFollowUpDue, toDate, lsGet, lsSet, fmtShortDate, WAITING,
 } from '../lib/workflow.js';
 
@@ -179,6 +179,22 @@ export function NowQueue({
   const nowId = now?.task.id;
   // A new card moved up: close any half-filled form from the previous one
   useEffect(() => { setForm(null); setConfirmDone(false); }, [nowId]);
+
+  // Pass bookkeeping: once every card in the line has been sent to the back,
+  // the pass is complete — clear the skips so the next pass starts in order.
+  const workItemsAll = queue.filter((q) => q.kind !== 'recurring');
+  const skippedCount = workItemsAll.filter((q) => q.revisit).length;
+  const passDone = workItemsAll.length > 0 && skippedCount === workItemsAll.length;
+  useEffect(() => {
+    if (!passDone) return;
+    workItemsAll.forEach((q) => onUpdate(q.task.id, { revisitAt: null }, { silent: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [passDone]);
+
+  const revisitNow = async () => {
+    if (!now) return;
+    await onUpdate(now.task.id, { revisitAt: new Date() }, { silent: true });
+  };
   const upNext = queue.slice(1, 6);
   const openTask = openTaskId ? tasks.find((x) => x.id === openTaskId) : null;
   const recurringLeft = queue.filter((q) => q.kind === 'recurring').length;
@@ -197,7 +213,7 @@ export function NowQueue({
   };
 
   const saveForm = async (updates) => {
-    await onUpdate(now.task.id, updates);
+    await onUpdate(now.task.id, { ...updates, revisitAt: null });
     setForm(null);
   };
 
@@ -244,7 +260,7 @@ export function NowQueue({
         <span>▶ Now</span>
         {recurringLeft > 0
           ? <span className="badge badge-green">{recurringLeft} recurring item{recurringLeft === 1 ? '' : 's'} first</span>
-          : <span className="badge badge-gray">{workItems.length} in line</span>}
+          : <span className="badge badge-gray">{workItems.length} in line{skippedCount ? ` · ${skippedCount} sent to back this pass` : ''}</span>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost btn-sm" onClick={onToggleDim} title="Dim everything except Now and Up next">
             {dimRest ? 'Show full board' : 'Dim the rest'}
@@ -284,6 +300,9 @@ export function NowQueue({
                   {now.kind === 'followup' && (
                     <button className="btn btn-primary" onClick={() => setForm('followup')}>✉ Followed up</button>
                   )}
+                  {now.kind !== 'recurring' && (
+                    <button className="btn btn-secondary" onClick={revisitNow} title="Can't act on it right now — send it to the back of the line">↻ Revisit next pass</button>
+                  )}
                   {now.kind !== 'recurring' && cardProps && (
                     <button className="btn btn-ghost" onClick={() => setOpenTaskId(now.task.id)}>Open card</button>
                   )}
@@ -316,7 +335,7 @@ export function NowQueue({
                   <span className="up-next-title" onClick={() => cardProps && setOpenTaskId(q.task.id)} title="Open card">
                     {q.task.title}
                   </span>
-                  <span className="up-next-step">{describe(q)}</span>
+                  <span className="up-next-step">{q.revisit ? '↻ ' : ''}{describe(q)}</span>
                   <span style={{ display: 'flex', gap: '2px', marginLeft: 'auto', flexShrink: 0, visibility: canMove(q, -1) || canMove(q, 1) ? 'visible' : 'hidden' }}>
                     <button className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', opacity: canMove(q, -1) ? 1 : 0.25 }} disabled={!canMove(q, -1)} onClick={() => move(q, -1)} title="Move up (only among cards with the same priority and due date)">▲</button>
                     <button className="btn btn-ghost btn-sm" style={{ padding: '1px 6px', opacity: canMove(q, 1) ? 1 : 0.25 }} disabled={!canMove(q, 1)} onClick={() => move(q, 1)} title="Move down (only among cards with the same priority and due date)">▼</button>

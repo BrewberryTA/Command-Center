@@ -214,10 +214,21 @@ export function dueDayKey(t) {
   return d ? startOfDay(d).getTime() : Number.MAX_SAFE_INTEGER;
 }
 
+// Follow-up key: due follow-ups sort by their follow-up date (oldest first);
+// cards with no follow-up due come after them within the same priority.
+function followUpKey(t) {
+  if (!isFollowUpDue(t)) return Number.MAX_SAFE_INTEGER;
+  return startOfDay(toDate(t.followUpDate)).getTime();
+}
+
+// Order: 1 priority, 2 follow-up date, 3 due date, then your ▲▼ rank, then age.
 export function compareWork(a, b) {
   const pa = PRI[a.priority] ?? 1;
   const pb = PRI[b.priority] ?? 1;
   if (pa !== pb) return pa - pb;
+  const fa = followUpKey(a);
+  const fb = followUpKey(b);
+  if (fa !== fb) return fa - fb;
   const da = dueDayKey(a);
   const db = dueDayKey(b);
   if (da !== db) return da - db;
@@ -231,7 +242,18 @@ export function compareWork(a, b) {
 
 // Two work cards share a tie group when only your rank decides between them.
 export function sameTieGroup(a, b) {
-  return (PRI[a.priority] ?? 1) === (PRI[b.priority] ?? 1) && dueDayKey(a) === dueDayKey(b);
+  return (PRI[a.priority] ?? 1) === (PRI[b.priority] ?? 1)
+    && followUpKey(a) === followUpKey(b)
+    && dueDayKey(a) === dueDayKey(b)
+    && isRevisit(a) === isRevisit(b);
+}
+
+// "↻ Revisit next pass": a skipped card carries revisitAt and goes to the
+// back of the line (in the order you skipped). When every card in the line
+// has been skipped, the pass is over and the skips are cleared, so the next
+// pass starts again in normal order.
+export function isRevisit(t) {
+  return !!toDate(t.revisitAt);
 }
 
 export function isWorkable(t) {
@@ -246,9 +268,15 @@ export function buildQueue(tasks = [], todayTasks = {}) {
   ]
     .filter((t) => !t.completed)
     .map((t) => ({ kind: 'recurring', task: t }));
-  const work = tasks
-    .filter(isWorkable)
-    .sort(compareWork)
-    .map((t) => ({ kind: isWaiting(t) ? 'followup' : 'work', task: t }));
+  const workable = tasks.filter(isWorkable);
+  const fresh = workable.filter((t) => !isRevisit(t)).sort(compareWork);
+  const revisit = workable
+    .filter(isRevisit)
+    .sort((a, b) => toDate(a.revisitAt) - toDate(b.revisitAt));
+  const work = [...fresh, ...revisit].map((t) => ({
+    kind: isWaiting(t) ? 'followup' : 'work',
+    revisit: isRevisit(t),
+    task: t,
+  }));
   return [...recurring, ...work];
 }
