@@ -9,7 +9,7 @@ import { NotesLog } from './NotesLog.jsx';
 import { FileUpload } from './FileUpload.jsx';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
 
-const STATUS_BADGE = { 'Working on it': 'badge-blue', 'No progress': 'badge-gray', Stuck: 'badge-red' };
+const STATUS_BADGE = { 'Working on it': 'badge-blue', 'No progress': 'badge-gray', Stuck: 'badge-amber', 'Waiting on': 'badge-amber' };
 const PRI_COLOR = { High: 'var(--red)', Med: 'var(--amber)', Low: 'var(--text-secondary)' };
 
 function fmtDue(due) {
@@ -25,9 +25,9 @@ function fmtDue(due) {
   };
 }
 
-function ActionCard({ item, onDone, uid, authorName, onUpdate, onAddNote, onAddAttachment }) {
+export function ActionCard({ item, onDone, uid, authorName, onUpdate, onAddNote, onAddAttachment, defaultExpanded = false }) {
   const due = fmtDue(item.due);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   // Same "Mark done? YES / CANCEL" confirmation as the priority columns
   // (TaskCard) — a mis-tap would otherwise move the email to Action/Done.
   const [confirmDone, setConfirmDone] = useState(false);
@@ -147,11 +147,11 @@ function ActionCard({ item, onDone, uid, authorName, onUpdate, onAddNote, onAddA
             </div>
             <div>
               <label>Status</label>
-              <select className="input" value={item.status || 'No progress'}
+              <select className="input" value={item.status === 'Stuck' ? 'Waiting on' : (item.status || 'No progress')}
                 onChange={(e) => onUpdate(item.threadId, { status: e.target.value })}>
                 <option>Working on it</option>
                 <option>No progress</option>
-                <option>Stuck</option>
+                <option>Waiting on</option>
               </select>
             </div>
             <div>
@@ -199,20 +199,26 @@ function ActionCard({ item, onDone, uid, authorName, onUpdate, onAddNote, onAddA
   );
 }
 
-export function EmailActionsColumn({ uid, authorName }) {
-  const { connected, account, items: rawItems, loading, error, briefDate, connect, refresh, markDone, wrongAccount } = useEmailActions();
+// One place that loads the email action items (Gmail) and layers Steve's own
+// edits (notes, status, priority/due overrides, waiting / revisit) on top.
+// The Dashboard calls this once and shares it with this column and the
+// Now / Up next queue.
+export function useMergedEmailActions(uid) {
+  const gmail = useEmailActions();
   const { meta, error: metaError, update, addNote, addAttachment } = useEmailActionMeta(uid);
-
-  // Layer Steve's own edits (notes, status, priority/due overrides) over the
-  // brief's ledger, then re-sort so a priority change moves the tile.
   const rank = { High: 0, Med: 1, Low: 2 };
-  const items = rawItems.map((it) => {
+  const items = gmail.items.map((it) => {
     const m = meta[it.threadId] || {};
     return {
       ...it,
       priority: m.priority || it.priority,
       due: m.due !== undefined ? m.due : it.due,
       status: m.status || '',
+      waitingOn: m.waitingOn || '',
+      waitingFor: m.waitingFor || '',
+      fallback: m.fallback || '',
+      followUpDate: m.followUpDate || null,   // ms since epoch
+      revisitAt: m.revisitAt || null,         // ms since epoch
       notes: m.notes || [],
       attachments: m.attachments || [],
       overridden: (m.priority && m.priority !== it.priority) || (m.due !== undefined && m.due !== it.due),
@@ -220,6 +226,12 @@ export function EmailActionsColumn({ uid, authorName }) {
   }).sort((a, b) =>
     (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1)
     || (a.due || '9999').localeCompare(b.due || '9999'));
+  return { ...gmail, items, metaError, update, addNote, addAttachment };
+}
+
+export function EmailActionsColumn({ uid, authorName, email }) {
+  const { connected, account, items, loading, error, briefDate, connect, refresh, markDone, wrongAccount,
+    metaError, update, addNote, addAttachment } = email;
   return (
     <div className="dashboard-column">
       <div className="dashboard-column-title" style={{

@@ -4,7 +4,7 @@ import { TaskCard } from './TaskCard.jsx';
 import { exportTodayToPDF } from '../lib/pdfExport.js';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
 import { BriefMe } from './BriefMe.jsx';
-import { EmailActionsColumn } from './EmailActionsColumn.jsx';
+import { EmailActionsColumn, useMergedEmailActions } from './EmailActionsColumn.jsx';
 import { WaitingStrip } from './WaitingStrip.jsx';
 import { NowQueue } from './NowQueue.jsx';
 import { FocusMode, loadFocusState } from './FocusMode.jsx';
@@ -161,7 +161,8 @@ export function Dashboard({
   const [dimRest, setDimRest] = useState(() => lsGet('cc.dimRest', true));
   const toggleDim = () => { lsSet('cc.dimRest', !dimRest); setDimRest(!dimRest); };
   // Now + Up next: recurring items due today first, then workable cards in priority order
-  const queue = buildQueue(allTasks, todayTasks);
+  const email = useMergedEmailActions(uid);
+  const queue = buildQueue(allTasks, todayTasks, email.connected ? email.items : []);
   const queueTopIds = new Set(queue.slice(0, 6).map((q) => q.task.id));
 
   // Names already used in "Waiting on" (for autocomplete), Matt first
@@ -292,6 +293,9 @@ export function Dashboard({
         people={people}
         dimRest={dimRest}
         onToggleDim={toggleDim}
+        email={email}
+        uid={uid}
+        authorName={authorName}
       />
 
       <WaitingStrip
@@ -353,7 +357,7 @@ export function Dashboard({
           </div>
         ))}
 
-        <EmailActionsColumn uid={uid} authorName={authorName} />
+        <EmailActionsColumn uid={uid} authorName={authorName} email={email} />
 
         <div className="dashboard-column">
           <div className="dashboard-column-title">Recurring</div>

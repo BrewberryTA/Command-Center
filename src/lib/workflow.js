@@ -260,7 +260,36 @@ export function isWorkable(t) {
   return isLiveOpen(t) && (!isWaiting(t) || isFollowUpDue(t));
 }
 
-export function buildQueue(tasks = [], todayTasks = {}) {
+// Email action items (from Gmail + Steve's edits) shaped like open tasks so
+// the same rules (priority, follow-up, due, waiting, revisit) apply.
+export function emailToTask(it) {
+  let due = null;
+  if (it.due) {
+    const [y, m, d] = String(it.due).split('-').map(Number);
+    if (y && m && d) due = new Date(y, m - 1, d, 12, 0, 0);
+  }
+  return {
+    id: `email:${it.threadId}`,
+    type: 'open',
+    completed: false,
+    title: it.action,
+    priority: it.priority || 'Med',
+    dueDate: due,
+    status: it.status || 'No progress',
+    waitingOn: it.waitingOn,
+    waitingFor: it.waitingFor,
+    fallback: it.fallback,
+    followUpDate: it.followUpDate ? new Date(it.followUpDate) : null,
+    revisitAt: it.revisitAt ? new Date(it.revisitAt) : null,
+    nextStep: it.from ? `Email from ${it.from}${it.subject && it.subject !== it.action ? ` · ${it.subject}` : ''}` : '',
+    createdAt: it.lastDate || null,
+    _email: it,
+  };
+}
+
+// Line order: recurring → email items → everything else. Cards and emails
+// sent back with "Revisit next pass" go to the very end, in the order skipped.
+export function buildQueue(tasks = [], todayTasks = {}, emailItems = []) {
   const recurring = [
     ...(todayTasks.weekly || []),
     ...(todayTasks.monthly || []),
@@ -268,15 +297,18 @@ export function buildQueue(tasks = [], todayTasks = {}) {
   ]
     .filter((t) => !t.completed)
     .map((t) => ({ kind: 'recurring', task: t }));
-  const workable = tasks.filter(isWorkable);
-  const fresh = workable.filter((t) => !isRevisit(t)).sort(compareWork);
-  const revisit = workable
-    .filter(isRevisit)
-    .sort((a, b) => toDate(a.revisitAt) - toDate(b.revisitAt));
-  const work = [...fresh, ...revisit].map((t) => ({
+  const toItem = (t) => ({
     kind: isWaiting(t) ? 'followup' : 'work',
+    email: !!t._email,
     revisit: isRevisit(t),
     task: t,
-  }));
-  return [...recurring, ...work];
+  });
+  const emails = emailItems.map(emailToTask).filter(isWorkable);
+  const cards = tasks.filter(isWorkable);
+  const freshEmails = emails.filter((t) => !isRevisit(t)).sort(compareWork);
+  const freshCards = cards.filter((t) => !isRevisit(t)).sort(compareWork);
+  const revisit = [...emails, ...cards]
+    .filter(isRevisit)
+    .sort((a, b) => toDate(a.revisitAt) - toDate(b.revisitAt));
+  return [...recurring, ...[...freshEmails, ...freshCards, ...revisit].map(toItem)];
 }

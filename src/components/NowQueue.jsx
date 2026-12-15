@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import { TaskCard } from './TaskCard.jsx';
+import { ActionCard } from './EmailActionsColumn.jsx';
 import {
   buildQueue, sameTieGroup, isRevisit, todayKey, isLiveOpen, isWaiting, hasNextStep,
   isFollowUpDue, toDate, lsGet, lsSet, fmtShortDate, WAITING,
@@ -164,8 +165,23 @@ function ShutdownChecklist({ tasks, onClose }) {
 
 export function NowQueue({
   queue, tasks, onUpdate, onToggleComplete, onFocus, cardProps, people = [],
-  dimRest, onToggleDim,
+  dimRest, onToggleDim, email, uid, authorName,
 }) {
+  // Email items live in Gmail + users/{uid}/emailActions, not in tasks, so
+  // their writes go through the email hook. Dates are stored as ms there.
+  const emailWrite = (q, updates) => {
+    const out = { ...updates };
+    ['followUpDate', 'revisitAt'].forEach((k) => {
+      if (out[k] instanceof Date) out[k] = out[k].getTime();
+    });
+    return email?.update(q.task._email.threadId, out);
+  };
+  const writeItem = (q, updates, opts) => (q.email ? emailWrite(q, updates) : onUpdate(q.task.id, updates, opts));
+  const [openEmailId, setOpenEmailId] = useState(null);
+  const openItem = (q) => {
+    if (q.email) setOpenEmailId(q.task._email.threadId);
+    else if (cardProps) setOpenTaskId(q.task.id);
+  };
   const [openTaskId, setOpenTaskId] = useState(null);
   const [form, setForm] = useState(null); // 'waiting' | 'followup' | null
   const [confirmDone, setConfirmDone] = useState(false);
@@ -187,13 +203,13 @@ export function NowQueue({
   const passDone = workItemsAll.length > 0 && skippedCount === workItemsAll.length;
   useEffect(() => {
     if (!passDone) return;
-    workItemsAll.forEach((q) => onUpdate(q.task.id, { revisitAt: null }, { silent: true }));
+    workItemsAll.forEach((q) => writeItem(q, { revisitAt: null }, { silent: true }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passDone]);
 
   const revisitNow = async () => {
     if (!now) return;
-    await onUpdate(now.task.id, { revisitAt: new Date() }, { silent: true });
+    await writeItem(now, { revisitAt: new Date() }, { silent: true });
   };
   const upNext = queue.slice(1, 6);
   const openTask = openTaskId ? tasks.find((x) => x.id === openTaskId) : null;
@@ -209,11 +225,12 @@ export function NowQueue({
     }
     setConfirmDone(false);
     setForm(null);
+    if (now.email) { await email?.markDone(now.task._email.threadId); return; }
     await onToggleComplete(now.task.id, now.task.completed);
   };
 
   const saveForm = async (updates) => {
-    await onUpdate(now.task.id, { ...updates, revisitAt: null });
+    await writeItem(now, { ...updates, revisitAt: null });
     setForm(null);
   };
 
@@ -222,18 +239,18 @@ export function NowQueue({
   const move = async (item, dir) => {
     const idx = workItems.findIndex((q) => q.task.id === item.task.id);
     const other = workItems[idx + dir];
-    if (!other || !sameTieGroup(item.task, other.task)) return;
-    const group = workItems.filter((q) => sameTieGroup(q.task, item.task)).map((q) => q.task);
+    if (!other || other.email || !sameTieGroup(item.task, other.task)) return;
+    const group = workItems.filter((q) => !q.email && sameTieGroup(q.task, item.task)).map((q) => q.task);
     const gi = group.findIndex((t) => t.id === item.task.id);
     const reordered = [...group];
     [reordered[gi], reordered[gi + dir]] = [reordered[gi + dir], reordered[gi]];
     await Promise.all(reordered.map((t, i) => onUpdate(t.id, { queueRank: i }, { silent: true })));
   };
   const canMove = (item, dir) => {
-    if (item.kind === 'recurring') return false;
+    if (item.kind === 'recurring' || item.email) return false;
     const idx = workItems.findIndex((q) => q.task.id === item.task.id);
     const other = workItems[idx + dir];
-    return !!other && sameTieGroup(item.task, other.task);
+    return !!other && !other.email && sameTieGroup(item.task, other.task);
   };
 
   const describe = (q) => {
@@ -248,6 +265,7 @@ export function NowQueue({
     const due = dueText(t);
     return (
       <>
+        {q.email && <span className="badge badge-blue" title="Email action item">✉ Email</span>}
         <span className={`badge badge-${PRI_BADGE[t.priority] || 'amber'}`}>{t.priority || 'Med'}</span>
         {due && <span className={`badge ${due.red ? 'badge-red' : 'badge-gray'}`}>{due.text}</span>}
       </>
@@ -261,6 +279,9 @@ export function NowQueue({
         {recurringLeft > 0
           ? <span className="badge badge-green">{recurringLeft} recurring item{recurringLeft === 1 ? '' : 's'} first</span>
           : <span className="badge badge-gray">{workItems.length} in line{skippedCount ? ` · ${skippedCount} sent to back this pass` : ''}</span>}
+        {email && !email.connected && (
+          <span className="badge badge-amber" title="Connect the Email Actions column to include email items">Email items not included — Gmail not connected</span>
+        )}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost btn-sm" onClick={onToggleDim} title="Dim everything except Now and Up next">
             {dimRest ? 'Show full board' : 'Dim the rest'}
@@ -279,7 +300,7 @@ export function NowQueue({
               </div>
               <div
                 className="now-title"
-                onClick={() => cardProps && setOpenTaskId(now.task.id)}
+                onClick={() => openItem(now)}
                 title="Open card — notes, status, next step"
               >
                 {now.task.title}
@@ -288,8 +309,11 @@ export function NowQueue({
 
               {!form && (
                 <div className="now-actions">
-                  {now.kind === 'work' && (
+                  {now.kind === 'work' && !now.email && (
                     <button className="btn btn-primary" onClick={() => onFocus(now.task)}>◎ Focus</button>
+                  )}
+                  {now.email && (
+                    <a className="btn btn-primary" href={now.task._email.url} target="_blank" rel="noreferrer">Open in Gmail ↗</a>
                   )}
                   <button className={`btn ${now.kind === 'recurring' ? 'btn-primary' : 'btn-secondary'}`} onClick={doneNow}>
                     {confirmDone ? 'Sure? ✓ Done' : '✓ Done'}
@@ -303,8 +327,8 @@ export function NowQueue({
                   {now.kind !== 'recurring' && (
                     <button className="btn btn-secondary" onClick={revisitNow} title="Can't act on it right now — send it to the back of the line">↻ Revisit next pass</button>
                   )}
-                  {now.kind !== 'recurring' && cardProps && (
-                    <button className="btn btn-ghost" onClick={() => setOpenTaskId(now.task.id)}>Open card</button>
+                  {now.kind !== 'recurring' && (
+                    <button className="btn btn-ghost" onClick={() => openItem(now)}>Open card</button>
                   )}
                 </div>
               )}
@@ -332,7 +356,7 @@ export function NowQueue({
                 <div key={q.task.id} className="up-next-row">
                   <span className="up-next-num">{i + 2}</span>
                   <span style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>{badges(q.task, q)}</span>
-                  <span className="up-next-title" onClick={() => cardProps && setOpenTaskId(q.task.id)} title="Open card">
+                  <span className="up-next-title" onClick={() => openItem(q)} title="Open card">
                     {q.task.title}
                   </span>
                   <span className="up-next-step">{q.revisit ? '↻ ' : ''}{describe(q)}</span>
@@ -364,6 +388,30 @@ export function NowQueue({
           </div>
         </div>
       )}
+
+      {openEmailId && email && (() => {
+        const it = email.items.find((x) => x.threadId === openEmailId);
+        if (!it) return null;
+        return (
+          <div className="modal-overlay" onClick={() => setOpenEmailId(null)}>
+            <div className="modal-box" style={{ maxWidth: '640px', padding: '12px' }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button className="btn btn-ghost btn-sm" onClick={() => setOpenEmailId(null)}>✕ Close</button>
+              </div>
+              <ActionCard
+                item={it}
+                defaultExpanded
+                uid={uid}
+                authorName={authorName}
+                onDone={(id) => { setOpenEmailId(null); email.markDone(id); }}
+                onUpdate={email.update}
+                onAddNote={email.addNote}
+                onAddAttachment={email.addAttachment}
+              />
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
