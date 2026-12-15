@@ -5,7 +5,7 @@ import { FileUpload } from './FileUpload.jsx';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
 import {
   WAITING, normalizeStatus, isWaiting, isFollowUpDue, daysWaiting,
-  hasNextStep, isPickedToday, fmtShortDate, toDate,
+  hasNextStep, fmtShortDate, toDate,
 } from '../lib/workflow.js';
 
 const PRIORITY_COLORS = { High: 'red', Med: 'amber', Low: 'green' };
@@ -247,7 +247,6 @@ export function TaskCard({
   const waitDays = waiting ? daysWaiting(task) : null;
   const liveOpen = task.type === 'open' && !task.completed && status !== 'Done';
   const showNoNextStep = liveOpen && !waiting && !hasNextStep(task);
-  const pickedToday = isPickedToday(task);
   const peopleListId = `people-${task.id}`;
 
   // After a note is added, offer to update the next step so the card
@@ -352,9 +351,6 @@ export function TaskCard({
             </span>
             {task.rolledOver && (
               <span className="badge badge-amber">↩ Rolled</span>
-            )}
-            {pickedToday && liveOpen && (
-              <span className="badge badge-blue" title="One of today's 3">★ Today</span>
             )}
           </div>
 

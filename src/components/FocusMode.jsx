@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  isLiveOpen, isWaiting, isFollowUpDue, isPickedToday, hasNextStep,
+  isLiveOpen, isWaiting, isFollowUpDue, hasNextStep,
   lsGet, lsSet,
 } from '../lib/workflow.js';
 
@@ -56,6 +56,7 @@ export function FocusMode({
   onAddNote,
   onToggleComplete,
   authorName,
+  upNext = [],
   onClose,
 }) {
   const [state, setState] = useState(() => {
@@ -170,9 +171,11 @@ export function FocusMode({
 
   // ── Next-hard-task chooser candidates ───────────────────────────────────
   const live = tasks.filter((t) => isLiveOpen(t) && !isWaiting(t));
-  const picks = live.filter((t) => isPickedToday(t));
+  // Next cards in the work queue (priority → due date → your rank)
+  const picks = upNext.filter((t) => isLiveOpen(t) && !isWaiting(t));
+  const pickIds = new Set(picks.map((t) => t.id));
   const others = live
-    .filter((t) => !isPickedToday(t))
+    .filter((t) => !pickIds.has(t.id))
     .sort((a, b) => ({ High: 0, Med: 1, Low: 2 }[a.priority] ?? 1) - ({ High: 0, Med: 1, Low: 2 }[b.priority] ?? 1));
 
   const phaseLabel = {
@@ -375,7 +378,7 @@ export function FocusMode({
             )}
             {picks.filter((t) => t.id !== task?.id).map((t) => (
               <div className="focus-list-item" key={t.id}>
-                <span style={{ flex: 1 }}>★ {t.title}</span>
+                <span style={{ flex: 1 }}>▶ {t.title}</span>
                 <button className="btn btn-secondary btn-sm" onClick={() => startNextHard(t.id)}>Start</button>
               </div>
             ))}

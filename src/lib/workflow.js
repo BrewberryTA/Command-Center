@@ -199,3 +199,56 @@ export function isParkedWaiting(task, now = new Date()) {
   const f = toDate(task.followUpDate);
   return !!f && startOfDay(f) > startOfDay(now);
 }
+
+// ── Work queue (Now + Up next) ─────────────────────────────────────────────
+// Order:
+//   1. Weekly / monthly items that are due today (top of the morning)
+//   2. Daily items, in Recurring-column order
+//   3. Open cards you can act on now: priority (High→Low), then due date
+//      (overdue / soonest first, no date last), then your manual rank
+//      (queueRank, set with ▲▼), then oldest first.
+// Waiting on cards are left out until their follow-up date arrives; then the
+// follow-up itself joins the line at the card's priority.
+export function dueDayKey(t) {
+  const d = toDate(t.dueDate);
+  return d ? startOfDay(d).getTime() : Number.MAX_SAFE_INTEGER;
+}
+
+export function compareWork(a, b) {
+  const pa = PRI[a.priority] ?? 1;
+  const pb = PRI[b.priority] ?? 1;
+  if (pa !== pb) return pa - pb;
+  const da = dueDayKey(a);
+  const db = dueDayKey(b);
+  if (da !== db) return da - db;
+  const ra = Number.isFinite(a.queueRank) ? a.queueRank : Number.MAX_SAFE_INTEGER;
+  const rb = Number.isFinite(b.queueRank) ? b.queueRank : Number.MAX_SAFE_INTEGER;
+  if (ra !== rb) return ra - rb;
+  const ca = toDate(a.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const cb = toDate(b.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  return ca - cb;
+}
+
+// Two work cards share a tie group when only your rank decides between them.
+export function sameTieGroup(a, b) {
+  return (PRI[a.priority] ?? 1) === (PRI[b.priority] ?? 1) && dueDayKey(a) === dueDayKey(b);
+}
+
+export function isWorkable(t) {
+  return isLiveOpen(t) && (!isWaiting(t) || isFollowUpDue(t));
+}
+
+export function buildQueue(tasks = [], todayTasks = {}) {
+  const recurring = [
+    ...(todayTasks.weekly || []),
+    ...(todayTasks.monthly || []),
+    ...(todayTasks.daily || []),
+  ]
+    .filter((t) => !t.completed)
+    .map((t) => ({ kind: 'recurring', task: t }));
+  const work = tasks
+    .filter(isWorkable)
+    .sort(compareWork)
+    .map((t) => ({ kind: isWaiting(t) ? 'followup' : 'work', task: t }));
+  return [...recurring, ...work];
+}

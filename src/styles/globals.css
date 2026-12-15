@@ -346,3 +346,21 @@ label { display: block; font-size: 12px; font-weight: 500; color: var(--text-sec
 .focus-box { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: var(--radius); padding: 12px 14px; }
 .focus-list-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 13px; }
 .focus-list-item:last-child { border-bottom: none; }
+
+/* ── Now / Up next queue ───────────────────────────────────────────────── */
+.now-card { border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius); background: var(--bg-primary); padding: 14px 16px; }
+.now-card.recurring { border-left-color: var(--green); }
+.now-card.followup { border-left-color: var(--amber); }
+.now-title { font-size: 18px; font-weight: 700; color: var(--text-primary); cursor: pointer; word-break: break-word; }
+.now-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.now-step { font-size: 13px; color: var(--text-secondary); margin-top: 4px; word-break: break-word; }
+.now-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.now-form { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.now-form-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.now-form-row > div { flex: 1; min-width: 160px; }
+.up-next { margin-top: 12px; }
+.up-next-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: white; margin-bottom: 4px; min-width: 0; }
+.up-next-num { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); width: 14px; flex-shrink: 0; }
+.up-next-title { font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.up-next-title:hover { text-decoration: underline; }
+.up-next-step { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }

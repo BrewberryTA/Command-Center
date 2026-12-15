@@ -6,9 +6,9 @@ import { ClaudeAssist } from './ClaudeAssist.jsx';
 import { BriefMe } from './BriefMe.jsx';
 import { EmailActionsColumn } from './EmailActionsColumn.jsx';
 import { WaitingStrip } from './WaitingStrip.jsx';
-import { PlanMyDay } from './PlanMyDay.jsx';
+import { NowQueue } from './NowQueue.jsx';
 import { FocusMode, loadFocusState } from './FocusMode.jsx';
-import { isParkedWaiting, isPickedToday, suggestPlan, todayKey, lsGet, lsSet } from '../lib/workflow.js';
+import { isParkedWaiting, buildQueue, lsGet, lsSet } from '../lib/workflow.js';
 
 function SectionHeader({ title, color, count }) {
   return (
@@ -160,15 +160,16 @@ export function Dashboard({
   const [focusTaskId, setFocusTaskId] = useState(() => loadFocusState()?.taskId || null);
   const [dimRest, setDimRest] = useState(() => lsGet('cc.dimRest', true));
   const toggleDim = () => { lsSet('cc.dimRest', !dimRest); setDimRest(!dimRest); };
-  const planLocked = allTasks.some((t) => t.type === 'open' && t.pickedFor === todayKey());
+  // Now + Up next: recurring items due today first, then workable cards in priority order
+  const queue = buildQueue(allTasks, todayTasks);
+  const queueTopIds = new Set(queue.slice(0, 6).map((q) => q.task.id));
 
   // Names already used in "Waiting on" (for autocomplete), Matt first
   const people = Array.from(new Set(['Matt', ...allTasks.map((t) => (t.waitingOn || '').trim()).filter(Boolean)]));
 
   const startFocus = () => {
-    const picks = allTasks.filter((t) => isPickedToday(t) && !t.completed && t.status !== 'Done');
-    const hard = picks.find((t) => t.pickSlot === 'hard') || picks[0] || suggestPlan(allTasks).hard;
-    if (hard) setFocusTaskId(hard.id);
+    const first = queue.find((q) => q.kind === 'work');
+    if (first) setFocusTaskId(first.task.id);
   };
 
   const today = new Date();
@@ -281,13 +282,16 @@ export function Dashboard({
     <div>
       <CalendarReconnectBanner accounts={disconnectedAccounts} onReconnect={onRefreshToken} />
 
-      <PlanMyDay
+      <NowQueue
+        queue={queue}
         tasks={allTasks}
         onUpdate={onUpdate}
+        onToggleComplete={onToggleComplete}
         onFocus={(t) => setFocusTaskId(t.id)}
+        cardProps={taskCardProps}
+        people={people}
         dimRest={dimRest}
         onToggleDim={toggleDim}
-        cardProps={taskCardProps}
       />
 
       <WaitingStrip
@@ -338,7 +342,7 @@ export function Dashboard({
             {col.tasks.length === 0
               ? <EmptySection message={`No ${col.key.toLowerCase()} priority tasks`} />
               : col.tasks.map((task) => {
-                  const dim = dimRest && planLocked && !isPickedToday(task) && !task.completed;
+                  const dim = dimRest && !queueTopIds.has(task.id) && !task.completed;
                   return (
                     <div key={task.id} className={dim ? 'dimmed-card' : undefined}>
                       <TaskCard {...taskCardProps(task)} />
@@ -418,6 +422,7 @@ export function Dashboard({
           onAddNote={onAddNote}
           onToggleComplete={onToggleComplete}
           authorName={authorName}
+          upNext={queue.filter((q) => q.kind === 'work').slice(0, 6).map((q) => q.task)}
           onClose={() => setFocusTaskId(null)}
         />
       )}
