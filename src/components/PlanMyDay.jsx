@@ -1,14 +1,14 @@
 // src/components/PlanMyDay.jsx
-// Top-of-Dashboard panel: suggests today's 3 (hard task, unblock, quick win),
+// Top-of-Dashboard panel: suggests today's 3 workable cards (hard task, next up, quick win),
 // lets you swap any of them, and locks them in by stamping pickedFor/pickSlot
 // on the task docs (so the picks follow you across devices). Once locked, the
 // rest of the board dims until the 3 are handled. After 4:15pm (or on demand)
 // it shows the shutdown checklist.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   SLOTS, slotCandidates, suggestPlan, todayKey, isLiveOpen, isWaiting,
-  hasNextStep, isFollowUpDue, toDate, lsGet, lsSet,
+  hasNextStep, isFollowUpDue, toDate, lsGet, lsSet, fmtShortDate,
 } from '../lib/workflow.js';
 
 function ShutdownChecklist({ tasks, onClose }) {
@@ -111,7 +111,7 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
 
   const lockIn = async () => {
     await Promise.all(
-      SLOTS.map((s) => draft[s.key] && onUpdate(draft[s.key].id, { pickedFor: tk, pickSlot: s.key }, { silent: true }))
+      SLOTS.map((s) => draft[s.key] && onUpdate(draft[s.key].id, { pickedFor: tk, pickSlot: s.key, pickedAsFollowUp: isFollowUpDue(draft[s.key]) }, { silent: true }))
     );
     setOverrides({});
   };
@@ -127,25 +127,46 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
   const swapLocked = async (slotKey, newId) => {
     const old = lockedPlan[slotKey];
     if (old) await onUpdate(old.id, { pickedFor: null, pickSlot: null }, { silent: true });
-    if (newId) await onUpdate(newId, { pickedFor: tk, pickSlot: slotKey }, { silent: true });
+    if (newId) await onUpdate(newId, { pickedFor: tk, pickSlot: slotKey, pickedAsFollowUp: isFollowUpDue(byId(newId)) }, { silent: true });
   };
 
-  // A pick is handled when it's completed / parked as Done, or — for the
-  // Unblock slot — when the waiting card has been pushed to a future
-  // follow-up date (i.e. you chased it today).
-  const handled = (t, slotKey) => {
-    if (!t) return true;
-    if (t.completed || t.status === 'Done') return true;
-    return slotKey === 'unblock' && isWaiting(t) && !!toDate(t.followUpDate) && !isFollowUpDue(t);
-  };
-  const allHandled = locked && SLOTS.every((s) => handled(lockedPlan[s.key], s.key));
+  // A pick that was chosen as a follow-up and is no longer due has been
+  // followed up (its date was pushed out) — that's handled, not blocked.
+  const followedUp = (t) => !!t && t.pickedAsFollowUp && isWaiting(t) && !isFollowUpDue(t);
+  const isBlockedPick = (t) => !!t && !t.completed && t.status !== 'Done'
+    && isWaiting(t) && !isFollowUpDue(t) && !followedUp(t);
+
+  // If a locked pick gets marked Waiting on, it's no longer workable:
+  // take it out of today's 3 and fill the slot with the next workable card.
+  const blockedPickIds = SLOTS.map((sl) => lockedPlan[sl.key])
+    .filter(isBlockedPick).map((t) => t.id).join(',');
+  useEffect(() => {
+    if (!locked || !blockedPickIds) return;
+    const used = new Set(SLOTS.map((sl) => lockedPlan[sl.key]?.id).filter(Boolean));
+    SLOTS.forEach((sl) => {
+      const t = lockedPlan[sl.key];
+      if (!isBlockedPick(t)) return;
+      const replacement = slotCandidates(sl.key, tasks, used)[0];
+      if (replacement) used.add(replacement.id);
+      swapLocked(sl.key, replacement?.id || null);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked, blockedPickIds]);
+
+  // Due follow-ups that didn't make today's 3 (the ones in a slot are already shown)
+  const pickIds = new Set(SLOTS.map((sl) => plan[sl.key]?.id).filter(Boolean));
+  const otherFollowUpsDue = tasks.filter((t) => isFollowUpDue(t) && !pickIds.has(t.id));
+
+  // A pick is handled when it's completed or parked as Done.
+  const handled = (t) => !t || t.completed || t.status === 'Done' || followedUp(t);
+  const allHandled = locked && SLOTS.every((s) => handled(lockedPlan[s.key]));
 
   const usedIds = new Set(SLOTS.map((s) => plan[s.key]?.id).filter(Boolean));
 
   return (
     <div className="plan-panel">
       <div className="plan-head">
-        <span>☀ Today's 3</span>
+        <span>☀ Today's 3 — work you can do now</span>
         {locked && allHandled && <span className="badge badge-green">All 3 handled — pick from the board</span>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {locked && (
@@ -161,11 +182,16 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
 
       {!collapsed && (
         <>
+          {otherFollowUpsDue.length > 0 && (
+            <div style={{ fontSize: '12px', color: 'var(--amber)', marginBottom: '8px' }}>
+              ⏳ {otherFollowUpsDue.length} more follow-up{otherFollowUpsDue.length === 1 ? '' : 's'} due — ✉ in the Waiting strip sends them all to one person at once
+            </div>
+          )}
           <div className="plan-slots">
             {SLOTS.map((s) => {
               const t = plan[s.key];
               const candidates = slotCandidates(s.key, tasks, new Set([...usedIds].filter((id) => id !== t?.id)));
-              const done = locked && !!t && handled(t, s.key);
+              const done = locked && !!t && handled(t);
               return (
                 <div key={s.key} className={`plan-slot${done ? ' done' : ''}`}>
                   <div className="plan-slot-label" title={s.hint}>{s.label}</div>
@@ -173,8 +199,10 @@ export function PlanMyDay({ tasks, onUpdate, onFocus, dimRest, onToggleDim }) {
                     <>
                       <div className="plan-slot-title">{done ? '✓ ' : ''}{t.title}</div>
                       <div className="plan-slot-step">
-                        {isWaiting(t)
-                          ? `⏳ ${t.waitingOn || 'who?'}${t.waitingFor ? ` — ${t.waitingFor}` : ''}${isFollowUpDue(t) ? ' · follow up today' : ''}`
+                        {followedUp(t)
+                          ? `Followed up — waiting on ${t.waitingOn || '?'} until ${fmtShortDate(t.followUpDate)}`
+                          : isWaiting(t)
+                          ? `✉ Follow up with ${t.waitingOn || 'who?'}${t.waitingFor ? ` — ${t.waitingFor}` : ''}`
                           : hasNextStep(t) ? `→ ${t.nextStep}` : 'No next step — first job is to write one'}
                       </div>
                     </>

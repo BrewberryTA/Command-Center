@@ -116,7 +116,7 @@ function byUrgency(a, b) {
 
 export const SLOTS = [
   { key: 'hard', label: 'Hard task', hint: 'Your hardest High item — do it in the first hard block' },
-  { key: 'unblock', label: 'Unblock', hint: 'A follow-up that gets a blocked card moving' },
+  { key: 'next', label: 'Next up', hint: 'The next most important card you can work on now' },
   { key: 'quick', label: 'Quick win', hint: 'Something short to finish in a sweep' },
 ];
 
@@ -134,28 +134,21 @@ export function slotCandidates(slotKey, tasks, exclude = new Set()) {
         return r;
       });
   }
-  if (slotKey === 'unblock') {
-    const due = live
-      .filter((t) => isFollowUpDue(t))
-      .sort((a, b) => (daysWaiting(b) ?? 0) - (daysWaiting(a) ?? 0));
-    const waitingNoDate = live
-      .filter((t) => isWaiting(t) && !toDate(t.followUpDate))
-      .sort((a, b) => (daysWaiting(b) ?? 0) - (daysWaiting(a) ?? 0));
-    const noStep = live
-      .filter((t) => !isWaiting(t) && !hasNextStep(t))
-      .sort((a, b) => (toDate(a.createdAt)?.getTime() ?? 0) - (toDate(b.createdAt)?.getTime() ?? 0));
-    return [...due, ...waitingNoDate, ...noStep];
-  }
-  // quick: cards of 20 min or less first (most urgent first); if there are
-  // none — or for more swap options — fall back to the shortest remaining cards.
-  const dur = (t) => Number(t.duration) || 30;
+  // Every slot only offers cards you can act on now. A Waiting on card counts
+  // only when its follow-up is due (the action is the follow-up itself).
+  // Hard task is reserved for real work, so follow-ups go in Next up / Quick win.
+  const followUps = live.filter((t) => isFollowUpDue(t)).sort(byUrgency);
   const notWaiting = live.filter((t) => !isWaiting(t));
+  if (slotKey === 'next') return [...followUps, ...notWaiting].sort(byUrgency);
+  // quick: due follow-ups first (a follow-up is quick), then cards of 20 min or
+  // less, then the shortest remaining cards.
+  const dur = (t) => Number(t.duration) || 30;
   const short = notWaiting.filter((t) => dur(t) <= 20).sort(byUrgency);
   const rest = notWaiting
     .filter((t) => dur(t) > 20)
     // Same length → lower priority first (a High card is rarely a quick win)
     .sort((a, b) => (dur(a) - dur(b)) || ((PRI[b.priority] ?? 1) - (PRI[a.priority] ?? 1)) || byUrgency(a, b));
-  return [...short, ...rest];
+  return [...followUps, ...short, ...rest];
 }
 
 export function suggestPlan(tasks) {
