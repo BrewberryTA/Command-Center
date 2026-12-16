@@ -227,10 +227,10 @@ export function useMergedEmailActions(uid) {
   }).sort((a, b) =>
     (rank[a.priority] ?? 1) - (rank[b.priority] ?? 1)
     || (a.due || '9999').localeCompare(b.due || '9999'));
-  return { ...gmail, items, metaError, update, addNote, addAttachment };
+  return { ...gmail, items, meta, metaError, update, addNote, addAttachment };
 }
 
-export function EmailActionsColumn({ uid, authorName, email }) {
+export function EmailActionsColumn({ uid, authorName, email, inbox }) {
   const { connected, account, items, loading, error, briefDate, connect, refresh, markDone, wrongAccount,
     metaError, update, addNote, addAttachment } = email;
   return (
@@ -289,7 +289,7 @@ export function EmailActionsColumn({ uid, authorName, email }) {
         </>
       )}
 
-      <InboxFeed excludeIds={new Set(items.map((i) => i.threadId))} />
+      <InboxFeed box={inbox} excludeIds={new Set(items.map((i) => i.threadId))} />
     </div>
   );
 }

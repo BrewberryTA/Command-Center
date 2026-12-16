@@ -310,5 +310,18 @@ export function useInboxes() {
     }
   }, [api, results]);
 
-  return { accounts, tokens, threads, pageTokens, loading, errors, results, connect, removeAccount, load, spam, undo };
+  // Done from the Now queue: archive the thread (take it out of the inbox) and
+  // drop it from the list. It stays in All Mail.
+  const archive = useCallback(async (t) => {
+    try {
+      await api(t.account, `/threads/${t.id}/modify`, {
+        method: 'POST', body: JSON.stringify({ removeLabelIds: ['INBOX'] }),
+      });
+      setThreads((prev) => ({ ...prev, [t.account]: (prev[t.account] || []).filter((x) => x.id !== t.id) }));
+    } catch (e) {
+      setErr(t.account, `Couldn't archive: ${e.message}`);
+    }
+  }, [api]);
+
+  return { accounts, tokens, threads, pageTokens, loading, errors, results, connect, removeAccount, load, spam, undo, archive };
 }

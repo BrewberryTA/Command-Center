@@ -165,7 +165,7 @@ function ShutdownChecklist({ tasks, onClose }) {
 
 export function NowQueue({
   queue, tasks, onUpdate, onToggleComplete, onFocus, cardProps, people = [],
-  dimRest, onToggleDim, email, uid, authorName,
+  dimRest, onToggleDim, email, inbox, inboxOffline = [], uid, authorName,
 }) {
   // Email items live in Gmail + users/{uid}/emailActions, not in tasks, so
   // their writes go through the email hook. Dates are stored as ms there.
@@ -179,7 +179,8 @@ export function NowQueue({
   const writeItem = (q, updates, opts) => (q.email ? emailWrite(q, updates) : onUpdate(q.task.id, updates, opts));
   const [openEmailId, setOpenEmailId] = useState(null);
   const openItem = (q) => {
-    if (q.email) setOpenEmailId(q.task._email.threadId);
+    if (q.email && q.task._email.inbox) window.open(q.task._email.url, '_blank', 'noreferrer');
+    else if (q.email) setOpenEmailId(q.task._email.threadId);
     else if (cardProps) setOpenTaskId(q.task.id);
   };
   const [openTaskId, setOpenTaskId] = useState(null);
@@ -194,7 +195,14 @@ export function NowQueue({
   const now = queue[0] || null;
   const nowId = now?.task.id;
   // A new card moved up: close any half-filled form from the previous one
-  useEffect(() => { setForm(null); setConfirmDone(false); }, [nowId]);
+  const [confirmSpam, setConfirmSpam] = useState(false);
+  useEffect(() => { setForm(null); setConfirmDone(false); setConfirmSpam(false); }, [nowId]);
+  const spamNow = async () => {
+    if (!now?.task._email?.inbox) return;
+    if (!confirmSpam) { setConfirmSpam(true); setTimeout(() => setConfirmSpam(false), 4000); return; }
+    setConfirmSpam(false);
+    await inbox?.spam(now.task._email.thread);
+  };
 
   // Pass bookkeeping: once every card in the line has been sent to the back,
   // the pass is complete — clear the skips so the next pass starts in order.
@@ -225,6 +233,7 @@ export function NowQueue({
     }
     setConfirmDone(false);
     setForm(null);
+    if (now.email && now.task._email.inbox) { await inbox?.archive(now.task._email.thread); return; }
     if (now.email) { await email?.markDone(now.task._email.threadId); return; }
     await onToggleComplete(now.task.id, now.task.completed);
   };
@@ -265,7 +274,9 @@ export function NowQueue({
     const due = dueText(t);
     return (
       <>
-        {q.email && <span className="badge badge-blue" title="Email action item">✉ Email</span>}
+        {q.email && (q.task._email.inbox
+          ? <span className="badge badge-blue" title={q.task._email.account}>✉ {q.task._email.acctName}</span>
+          : <span className="badge badge-blue" title="Email action item">✉ Email</span>)}
         <span className={`badge badge-${PRI_BADGE[t.priority] || 'amber'}`}>{t.priority || 'Med'}</span>
         {due && <span className={`badge ${due.red ? 'badge-red' : 'badge-gray'}`}>{due.text}</span>}
       </>
@@ -281,6 +292,11 @@ export function NowQueue({
           : <span className="badge badge-gray">{workItems.length} in line{skippedCount ? ` · ${skippedCount} sent to back this pass` : ''}</span>}
         {email && !email.connected && (
           <span className="badge badge-amber" title="Connect the Email Actions column to include email items">Email items not included — Gmail not connected</span>
+        )}
+        {inboxOffline.length > 0 && (
+          <span className="badge badge-amber" title={`Not connected: ${inboxOffline.join(', ')} — click Connect in the Email Actions column`}>
+            {inboxOffline.length} inbox{inboxOffline.length === 1 ? '' : 'es'} not connected — not in line
+          </span>
         )}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost btn-sm" onClick={onToggleDim} title="Dim everything except Now and Up next">
@@ -315,9 +331,15 @@ export function NowQueue({
                   {now.email && (
                     <a className="btn btn-primary" href={now.task._email.url} target="_blank" rel="noreferrer">Open in Gmail ↗</a>
                   )}
-                  <button className={`btn ${now.kind === 'recurring' ? 'btn-primary' : 'btn-secondary'}`} onClick={doneNow}>
+                  <button className={`btn ${now.kind === 'recurring' ? 'btn-primary' : 'btn-secondary'}`} onClick={doneNow}
+                    title={now.task._email?.inbox ? 'Archive this email (takes it out of the inbox)' : undefined}>
                     {confirmDone ? 'Sure? ✓ Done' : '✓ Done'}
                   </button>
+                  {now.task._email?.inbox && (
+                    <button className="btn btn-danger" onClick={spamNow} title="Move to Spam, block the sender, unsubscribe">
+                      {confirmSpam ? `Sure? Spam & block ${now.task._email.thread.sender}` : '🚫 Spam'}
+                    </button>
+                  )}
                   {now.kind === 'work' && (
                     <button className="btn btn-secondary" onClick={() => setForm('waiting')}>⏳ Waiting on others</button>
                   )}

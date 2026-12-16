@@ -287,9 +287,38 @@ export function emailToTask(it) {
   };
 }
 
+// Every email in a connected inbox (Inbox feed), shaped like an open task.
+// m = Steve's saved extras for that thread (users/{uid}/emailActions), so
+// Waiting on / Revisit / priority work the same as for action items.
+export function inboxToTask(t, m = {}) {
+  let due = null;
+  if (m.due) {
+    const [y, mo, d] = String(m.due).split('-').map(Number);
+    if (y && mo && d) due = new Date(y, mo - 1, d, 12, 0, 0);
+  }
+  const acct = (t.account || '').split('@')[0];
+  return {
+    id: `inbox:${t.id}`,
+    type: 'open',
+    completed: false,
+    title: t.subject || '(no subject)',
+    priority: m.priority || 'Med',
+    dueDate: due,
+    status: m.status || 'No progress',
+    waitingOn: m.waitingOn || '',
+    waitingFor: m.waitingFor || '',
+    fallback: m.fallback || '',
+    followUpDate: m.followUpDate ? new Date(m.followUpDate) : null,
+    revisitAt: m.revisitAt ? new Date(m.revisitAt) : null,
+    nextStep: `Email from ${t.fromName || t.sender}${acct ? ` · ${acct} inbox` : ''}`,
+    createdAt: t.date || null,
+    _email: { threadId: t.id, url: t.url, inbox: true, account: t.account, acctName: acct, thread: t },
+  };
+}
+
 // Line order: recurring → email items → everything else. Cards and emails
 // sent back with "Revisit next pass" go to the very end, in the order skipped.
-export function buildQueue(tasks = [], todayTasks = {}, emailItems = []) {
+export function buildQueue(tasks = [], todayTasks = {}, emailItems = [], inboxItems = []) {
   const recurring = [
     ...(todayTasks.weekly || []),
     ...(todayTasks.monthly || []),
@@ -303,7 +332,7 @@ export function buildQueue(tasks = [], todayTasks = {}, emailItems = []) {
     revisit: isRevisit(t),
     task: t,
   });
-  const emails = emailItems.map(emailToTask).filter(isWorkable);
+  const emails = [...emailItems.map(emailToTask), ...inboxItems].filter(isWorkable);
   const cards = tasks.filter(isWorkable);
   const freshEmails = emails.filter((t) => !isRevisit(t)).sort(compareWork);
   const freshCards = cards.filter((t) => !isRevisit(t)).sort(compareWork);

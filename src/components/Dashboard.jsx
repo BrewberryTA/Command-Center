@@ -8,7 +8,8 @@ import { EmailActionsColumn, useMergedEmailActions } from './EmailActionsColumn.
 import { WaitingStrip } from './WaitingStrip.jsx';
 import { NowQueue } from './NowQueue.jsx';
 import { FocusMode, loadFocusState } from './FocusMode.jsx';
-import { isParkedWaiting, buildQueue, lsGet, lsSet } from '../lib/workflow.js';
+import { isParkedWaiting, buildQueue, inboxToTask, lsGet, lsSet } from '../lib/workflow.js';
+import { useInboxes } from '../hooks/useInboxes.js';
 
 function SectionHeader({ title, color, count }) {
   return (
@@ -162,7 +163,17 @@ export function Dashboard({
   const toggleDim = () => { lsSet('cc.dimRest', !dimRest); setDimRest(!dimRest); };
   // Now + Up next: recurring items due today first, then workable cards in priority order
   const email = useMergedEmailActions(uid);
-  const queue = buildQueue(allTasks, todayTasks, email.connected ? email.items : []);
+  // Every email in each connected inbox joins the email slot too (threads
+  // already listed as action items are skipped so nothing shows twice).
+  const inbox = useInboxes();
+  const actionIds = new Set(email.items.map((i) => i.threadId));
+  const inboxItems = inbox.accounts
+    .filter((a) => inbox.tokens[a])
+    .flatMap((a) => inbox.threads[a] || [])
+    .filter((t) => !actionIds.has(t.id) && !['done', 'working'].includes(inbox.results[t.id]?.status))
+    .map((t) => inboxToTask(t, email.meta?.[t.id]));
+  const inboxOffline = inbox.accounts.filter((a) => !inbox.tokens[a]);
+  const queue = buildQueue(allTasks, todayTasks, email.connected ? email.items : [], inboxItems);
   const queueTopIds = new Set(queue.slice(0, 6).map((q) => q.task.id));
 
   // Names already used in "Waiting on" (for autocomplete), Matt first
@@ -294,6 +305,8 @@ export function Dashboard({
         dimRest={dimRest}
         onToggleDim={toggleDim}
         email={email}
+        inbox={inbox}
+        inboxOffline={inboxOffline}
         uid={uid}
         authorName={authorName}
       />
@@ -357,7 +370,7 @@ export function Dashboard({
           </div>
         ))}
 
-        <EmailActionsColumn uid={uid} authorName={authorName} email={email} />
+        <EmailActionsColumn uid={uid} authorName={authorName} email={email} inbox={inbox} />
 
         <div className="dashboard-column">
           <div className="dashboard-column-title">Recurring</div>

@@ -170,9 +170,9 @@ export function InboxTab() {
 
 // Compact version for the Dashboard's Email Actions column: every inbox email
 // from each connected account, with the Spam button. excludeIds hides threads
-// already shown above as action items.
-export function InboxFeed({ excludeIds }) {
-  const box = useInboxes();
+// already shown above as action items. `box` is the Dashboard's shared
+// useInboxes() so the Now queue sees the same threads.
+export function InboxFeed({ box, excludeIds }) {
   return (
     <div style={{ marginTop: '14px', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
