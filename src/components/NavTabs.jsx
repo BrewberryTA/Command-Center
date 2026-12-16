@@ -2,6 +2,7 @@
 const TABS = [
   { id: 'Dashboard', icon: '⊞' },
   { id: 'Tasks', icon: '✓' },
+  { id: 'Inbox', icon: '✉' },
   { id: 'Rental Audit', icon: '🏠' },
   { id: 'Calendar', icon: '📅' },
   { id: 'Tools', icon: '🔗' },

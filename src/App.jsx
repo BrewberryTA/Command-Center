@@ -9,6 +9,7 @@ import { CalendarView } from './components/CalendarView.jsx';
 import { ToolsGrid } from './components/ToolsGrid.jsx';
 import { TaskModal } from './components/TaskModal.jsx';
 import { RentalAuditTab } from './components/RentalAuditTab.jsx';
+import { InboxTab } from './components/InboxTab.jsx';
 import { NewGCalEvent } from './components/NewGCalEvent.jsx';
 import { useGCalCompletions } from './hooks/useGCalCompletions.js';
 import { useAuth } from './hooks/useAuth.js';
@@ -221,6 +222,8 @@ export default function App() {
               onAddNote={addNote} onAddAttachment={addAttachment}
               onDelete={deleteTask} authorName={authorName} />
           )}
+
+          {activeTab === 'Inbox' && <InboxTab />}
 
           {activeTab === 'Rental Audit' && (
             <RentalAuditTab uid={uid} />
