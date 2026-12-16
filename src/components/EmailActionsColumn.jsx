@@ -8,6 +8,7 @@ import { useEmailActionMeta } from '../hooks/useEmailActionMeta.js';
 import { NotesLog } from './NotesLog.jsx';
 import { FileUpload } from './FileUpload.jsx';
 import { ClaudeAssist } from './ClaudeAssist.jsx';
+import { InboxFeed } from './InboxTab.jsx';
 
 const STATUS_BADGE = { 'Working on it': 'badge-blue', 'No progress': 'badge-gray', Stuck: 'badge-amber', 'Waiting on': 'badge-amber' };
 const PRI_COLOR = { High: 'var(--red)', Med: 'var(--amber)', Low: 'var(--text-secondary)' };
@@ -287,6 +288,8 @@ export function EmailActionsColumn({ uid, authorName, email }) {
           )}
         </>
       )}
+
+      <InboxFeed excludeIds={new Set(items.map((i) => i.threadId))} />
     </div>
   );
 }

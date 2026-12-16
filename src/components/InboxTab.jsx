@@ -14,7 +14,7 @@ function fmtDate(d) {
     : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo }) {
+function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo, compact }) {
   const [confirm, setConfirm] = useState(false);
   const done = result?.status === 'done';
   const working = result?.status === 'working';
@@ -34,17 +34,21 @@ function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo }) {
             <span style={{ fontWeight: t.unread ? 700 : 500, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {t.fromName}
             </span>
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {t.sender}
-            </span>
+            {!compact && (
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {t.sender}
+              </span>
+            )}
             <span style={{ marginLeft: 'auto', fontSize: '11px', color: 'var(--text-muted)', flexShrink: 0 }}>{fmtDate(t.date)}</span>
           </div>
           <div style={{ fontSize: '13px', fontWeight: t.unread ? 600 : 400, marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t.subject}
           </div>
-          <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {t.snippet}
-          </div>
+          {!compact && (
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {t.snippet}
+            </div>
+          )}
         </div>
       </div>
 
@@ -52,7 +56,7 @@ function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo }) {
         <a href={t.url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: 'var(--accent)', textDecoration: 'none' }}>Open ↗</a>
         {!done && !working && (confirm ? (
           <>
-            <span style={{ fontSize: '12px' }}>Spam &amp; block {t.sender}?</span>
+            <span style={{ fontSize: '12px', wordBreak: 'break-all' }}>Spam &amp; block {t.sender}?</span>
             <button className="btn btn-danger btn-sm" onClick={() => { setConfirm(false); onSpam(t); }}>YES</button>
             <button className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>CANCEL</button>
           </>
@@ -73,10 +77,10 @@ function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo }) {
   );
 }
 
-function AccountSection({ acct, box }) {
+function AccountSection({ acct, box, compact = false, excludeIds }) {
   const { tokens, threads, pageTokens, loading, errors, results, connect, removeAccount, load, spam, undo } = box;
   const connected = !!tokens[acct];
-  const list = threads[acct] || [];
+  const list = (threads[acct] || []).filter((t) => !excludeIds?.has(t.id));
   const [selected, setSelected] = useState(() => new Set());
   const [bulkConfirm, setBulkConfirm] = useState(false);
 
@@ -92,17 +96,17 @@ function AccountSection({ acct, box }) {
   };
 
   return (
-    <section style={{ marginBottom: '28px' }}>
-      <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
-        <span>{acct}</span>
+    <section style={{ marginBottom: compact ? '16px' : '28px' }}>
+      <div className="section-header" style={{ display: 'flex', alignItems: 'center', gap: compact ? '6px' : '10px', flexWrap: 'wrap', marginBottom: compact ? '6px' : '10px' }}>
+        <span title={acct} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{compact ? acct.split('@')[0] : acct}</span>
         {connected && <span className="count">{open.length}</span>}
         <span style={{ marginLeft: 'auto', display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
           {connected ? (
-            <button className="btn btn-ghost btn-sm" onClick={() => load(acct)} disabled={loading[acct]}>{loading[acct] ? 'Loading…' : '↻ Refresh'}</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => load(acct)} disabled={loading[acct]} title="Refresh">{loading[acct] ? '…' : (compact ? '↻' : '↻ Refresh')}</button>
           ) : (
             <button className="btn btn-primary btn-sm" onClick={() => connect(acct)}>Connect</button>
           )}
-          <button className="btn btn-ghost btn-sm" onClick={() => removeAccount(acct)} title="Remove this inbox from Command Center">Remove</button>
+          {!compact && <button className="btn btn-ghost btn-sm" onClick={() => removeAccount(acct)} title="Remove this inbox from Command Center">Remove</button>}
         </span>
       </div>
 
@@ -126,14 +130,14 @@ function AccountSection({ acct, box }) {
       )}
 
       {!connected ? (
-        <div className="empty-state">Not connected this session. Click Connect and pick this account in Google's popup.</div>
+        <div className="empty-state" style={{ fontSize: compact ? '11px' : undefined }}>Not connected this session. Click Connect and pick this account in Google's popup.</div>
       ) : list.length === 0 && !loading[acct] ? (
         <div className="empty-state"><span className="icon">◌</span>Inbox is empty</div>
       ) : (
         <>
           {list.map((t) => (
             <ThreadRow key={t.id} t={t} result={results[t.id]} selected={selected.has(t.id)}
-              onSelect={toggle} onSpam={spam} onUndo={undo} />
+              onSelect={toggle} onSpam={spam} onUndo={undo} compact={compact} />
           ))}
           {pageTokens[acct] && (
             <button className="btn btn-ghost btn-sm" onClick={() => load(acct, true)} disabled={loading[acct]}>Load more</button>
@@ -160,6 +164,25 @@ export function InboxTab() {
       {box.accounts.length === 0 ? (
         <div className="empty-state">No inboxes yet. Click "Add Gmail account" and pick an account in Google's popup.</div>
       ) : box.accounts.map((acct) => <AccountSection key={acct} acct={acct} box={box} />)}
+    </div>
+  );
+}
+
+// Compact version for the Dashboard's Email Actions column: every inbox email
+// from each connected account, with the Spam button. excludeIds hides threads
+// already shown above as action items.
+export function InboxFeed({ excludeIds }) {
+  const box = useInboxes();
+  return (
+    <div style={{ marginTop: '14px', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+        <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>Inboxes</span>
+        <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={() => box.connect()}>+ Add account</button>
+      </div>
+      {box.errors._add && <div style={{ fontSize: '12px', color: 'var(--red)', marginBottom: '8px' }}>⚠ {box.errors._add}</div>}
+      {box.accounts.length === 0 ? (
+        <div className="empty-state" style={{ fontSize: '11px' }}>Click "+ Add account" and pick a Gmail account to see its inbox here.</div>
+      ) : box.accounts.map((acct) => <AccountSection key={acct} acct={acct} box={box} compact excludeIds={excludeIds} />)}
     </div>
   );
 }
