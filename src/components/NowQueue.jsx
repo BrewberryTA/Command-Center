@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { TaskCard } from './TaskCard.jsx';
 import { ActionCard } from './EmailActionsColumn.jsx';
+import { EmailCardDetails } from './EmailCardDetails.jsx';
 import {
   buildQueue, sameTieGroup, isRevisit, todayKey, isLiveOpen, isWaiting, hasNextStep,
   isFollowUpDue, toDate, lsGet, lsSet, fmtShortDate, WAITING,
@@ -178,8 +179,9 @@ export function NowQueue({
   };
   const writeItem = (q, updates, opts) => (q.email ? emailWrite(q, updates) : onUpdate(q.task.id, updates, opts));
   const [openEmailId, setOpenEmailId] = useState(null);
+  const [openInbox, setOpenInbox] = useState(null); // inbox thread shown as a full card
   const openItem = (q) => {
-    if (q.email && q.task._email.inbox) window.open(q.task._email.url, '_blank', 'noreferrer');
+    if (q.email && q.task._email.inbox) setOpenInbox(q.task._email.thread);
     else if (q.email) setOpenEmailId(q.task._email.threadId);
     else if (cardProps) setOpenTaskId(q.task.id);
   };
@@ -406,6 +408,28 @@ export function NowQueue({
               key={openTask.id}
               defaultExpanded
               onFocus={(x) => { setOpenTaskId(null); onFocus(x); }}
+            />
+          </div>
+        </div>
+      )}
+
+      {openInbox && email && (
+        <div className="modal-overlay" onClick={() => setOpenInbox(null)}>
+          <div className="modal-box" style={{ maxWidth: '640px', padding: '16px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>{openInbox.subject}</div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  {openInbox.fromName} · {openInbox.account}
+                </div>
+              </div>
+              <a href={openInbox.url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: 'var(--accent)', whiteSpace: 'nowrap' }}>Open in Gmail ↗</a>
+              <button className="btn btn-ghost btn-sm" onClick={() => setOpenInbox(null)}>✕ Close</button>
+            </div>
+            <EmailCardDetails
+              t={openInbox}
+              m={email.meta?.[openInbox.id] || {}}
+              cardMeta={{ update: email.update, addNote: email.addNote, addAttachment: email.addAttachment, uid, authorName }}
             />
           </div>
         </div>

@@ -5,6 +5,19 @@
 
 import { useEffect, useState } from 'react';
 import { useInboxes } from '../hooks/useInboxes.js';
+import { EmailCardDetails } from './EmailCardDetails.jsx';
+
+const PRI_COLOR = { High: 'var(--red)', Med: 'var(--amber)', Low: 'var(--text-secondary)' };
+const STATUS_BADGE = { 'Working on it': 'badge-blue', 'No progress': 'badge-gray', Stuck: 'badge-amber', 'Waiting on': 'badge-amber' };
+
+function fmtDue(due) {
+  if (!due) return null;
+  const [y, m, d] = String(due).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const dt = new Date(y, m - 1, d);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return { text: dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), overdue: dt < today };
+}
 
 function fmtDate(d) {
   if (!d) return '';
@@ -14,19 +27,39 @@ function fmtDate(d) {
     : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
-function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo, compact }) {
+// cardMeta (Dashboard only) turns the row into a to-do card: click to open
+// priority / status / due / notes / attachments, plus ✓ Done (archives it).
+function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo, compact, cardMeta, onArchive }) {
   const [confirm, setConfirm] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const done = result?.status === 'done';
   const working = result?.status === 'working';
+  const isCard = !!cardMeta && !done;
+  const m = (cardMeta && cardMeta.meta?.[t.id]) || {};
+  const due = fmtDue(m.due);
+  const noteCount = (m.notes || []).length;
+  const attachCount = (m.attachments || []).length;
+  const status = m.status === 'Stuck' ? 'Waiting on' : m.status;
+  const doDone = () => {
+    if (!confirmDone) { setConfirmDone(true); setTimeout(() => setConfirmDone(false), 4000); return; }
+    setConfirmDone(false);
+    onArchive?.(t);
+  };
   return (
     <div style={{
       background: done ? 'var(--bg-primary)' : 'white',
       border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+      ...(isCard ? { borderLeft: `3px solid ${PRI_COLOR[m.priority] || PRI_COLOR.Med}`, boxShadow: 'var(--shadow-sm)' } : {}),
       padding: '10px 12px', marginBottom: '6px', opacity: done ? 0.75 : 1,
     }}>
-      <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+      <div
+        onClick={isCard ? () => setExpanded((x) => !x) : undefined}
+        style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', cursor: isCard ? 'pointer' : undefined }}
+      >
         {!done && (
           <input type="checkbox" checked={selected} onChange={() => onSelect(t.id)}
+            onClick={(e) => e.stopPropagation()}
             aria-label="Select" style={{ marginTop: '3px', flexShrink: 0 }} />
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -49,11 +82,34 @@ function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo, compact }) {
               {t.snippet}
             </div>
           )}
+          {isCard && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginTop: '5px' }}>
+              {m.priority && <span className="badge" style={{ fontSize: '10px', color: PRI_COLOR[m.priority] }}>{m.priority}</span>}
+              {status && <span className={`badge ${STATUS_BADGE[status] || 'badge-gray'}`} style={{ fontSize: '10px' }}>{status}</span>}
+              {due && (
+                <span className={`badge ${due.overdue ? 'badge-red' : 'badge-amber'}`} style={{ fontSize: '10px' }}>
+                  {due.overdue ? 'Overdue ' : 'Due '}{due.text}
+                </span>
+              )}
+              {noteCount > 0 && <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-muted)' }}>💬 {noteCount}</span>}
+              {attachCount > 0 && <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-muted)' }}>📎 {attachCount}</span>}
+            </div>
+          )}
         </div>
+        {isCard && (
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--text-muted)', flexShrink: 0, marginTop: '2px' }}>
+            {expanded ? '▲' : '▼'}
+          </span>
+        )}
       </div>
 
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginTop: '8px', paddingLeft: done ? 0 : '24px' }}>
         <a href={t.url} target="_blank" rel="noreferrer" style={{ fontSize: '12px', color: 'var(--accent)', textDecoration: 'none' }}>Open ↗</a>
+        {isCard && !working && onArchive && (
+          <button className="btn btn-secondary btn-sm" onClick={doDone} title="Done — archives the email (takes it out of the inbox)">
+            {confirmDone ? 'Sure? ✓ Done' : '✓ Done'}
+          </button>
+        )}
         {!done && !working && (confirm ? (
           <>
             <span style={{ fontSize: '12px', wordBreak: 'break-all' }}>Spam &amp; block {t.sender}?</span>
@@ -73,12 +129,13 @@ function ThreadRow({ t, result, selected, onSelect, onSpam, onUndo, compact }) {
         )}
         {done && <button className="btn btn-ghost btn-sm" onClick={() => onUndo(t)}>Undo</button>}
       </div>
+      {isCard && expanded && <EmailCardDetails t={t} m={m} cardMeta={cardMeta} />}
     </div>
   );
 }
 
-function AccountSection({ acct, box, compact = false, excludeIds }) {
-  const { tokens, threads, pageTokens, loading, errors, results, connect, removeAccount, load, spam, undo } = box;
+function AccountSection({ acct, box, compact = false, excludeIds, cardMeta }) {
+  const { tokens, threads, pageTokens, loading, errors, results, connect, removeAccount, load, spam, undo, archive } = box;
   const connected = !!tokens[acct];
   const list = (threads[acct] || []).filter((t) => !excludeIds?.has(t.id));
   const [selected, setSelected] = useState(() => new Set());
@@ -137,7 +194,8 @@ function AccountSection({ acct, box, compact = false, excludeIds }) {
         <>
           {list.map((t) => (
             <ThreadRow key={t.id} t={t} result={results[t.id]} selected={selected.has(t.id)}
-              onSelect={toggle} onSpam={spam} onUndo={undo} compact={compact} />
+              onSelect={toggle} onSpam={spam} onUndo={undo} compact={compact}
+              cardMeta={cardMeta} onArchive={cardMeta ? archive : undefined} />
           ))}
           {pageTokens[acct] && (
             <button className="btn btn-ghost btn-sm" onClick={() => load(acct, true)} disabled={loading[acct]}>Load more</button>
@@ -172,7 +230,7 @@ export function InboxTab() {
 // from each connected account, with the Spam button. excludeIds hides threads
 // already shown above as action items. `box` is the Dashboard's shared
 // useInboxes() so the Now queue sees the same threads.
-export function InboxFeed({ box, excludeIds }) {
+export function InboxFeed({ box, excludeIds, cardMeta }) {
   return (
     <div style={{ marginTop: '14px', borderTop: '1px solid var(--border)', paddingTop: '12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
@@ -182,7 +240,7 @@ export function InboxFeed({ box, excludeIds }) {
       {box.errors._add && <div style={{ fontSize: '12px', color: 'var(--red)', marginBottom: '8px' }}>⚠ {box.errors._add}</div>}
       {box.accounts.length === 0 ? (
         <div className="empty-state" style={{ fontSize: '11px' }}>Click "+ Add account" and pick a Gmail account to see its inbox here.</div>
-      ) : box.accounts.map((acct) => <AccountSection key={acct} acct={acct} box={box} compact excludeIds={excludeIds} />)}
+      ) : box.accounts.map((acct) => <AccountSection key={acct} acct={acct} box={box} compact excludeIds={excludeIds} cardMeta={cardMeta} />)}
     </div>
   );
 }

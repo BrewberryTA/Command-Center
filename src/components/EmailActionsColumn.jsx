@@ -289,7 +289,11 @@ export function EmailActionsColumn({ uid, authorName, email, inbox }) {
         </>
       )}
 
-      <InboxFeed box={inbox} excludeIds={new Set(items.map((i) => i.threadId))} />
+      <InboxFeed
+        box={inbox}
+        excludeIds={new Set(items.map((i) => i.threadId))}
+        cardMeta={{ meta: email.meta || {}, update, addNote, addAttachment, uid, authorName }}
+      />
     </div>
   );
 }
